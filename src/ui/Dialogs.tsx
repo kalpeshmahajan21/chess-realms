@@ -1,3 +1,4 @@
+import { isTouchDevice } from '../config/quality.ts';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { HelpCircle, Home, Play, RotateCcw, Settings } from 'lucide-react';
@@ -193,7 +194,8 @@ export function NameSheet({ open, onClose, firstRun }: { open: boolean; onClose:
       <form className="p-7" onSubmit={e => { e.preventDefault(); save(); }}>
         <h2 className="t-title1">{firstRun ? 'Welcome to Chess Realms' : 'Your name'}</h2>
         <p className="t-subhead c-2 mt-2">{firstRun ? 'What should we call you? Your name appears on the board and in your records.' : 'Records are kept per name on this device.'}</p>
-        <input className="field mt-6" autoFocus value={name} maxLength={18} placeholder="Your name" aria-label="Your name" onChange={e => setName(e.target.value)} />
+        {/* On touch screens, wait for a tap: the keyboard would cover the card. */}
+        <input className="field mt-6" autoFocus={!isTouchDevice()} value={name} maxLength={18} placeholder="Your name" aria-label="Your name" onChange={e => setName(e.target.value)} />
         <button type="submit" className="btn btn-primary btn-lg btn-block mt-4" disabled={!name.trim()}>
           {firstRun ? 'Continue' : 'Save'}
         </button>

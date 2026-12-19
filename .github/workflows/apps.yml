@@ -40,21 +40,34 @@ jobs:
         with: { name: ChessRealms-Android, path: out/ }
       - name: Start it on a virtual phone
         continue-on-error: true
+        timeout-minutes: 15
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          SDK="$ANDROID_HOME"; IMG="system-images;android-35;google_apis;x86_64"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools > /dev/null
+          mkdir -p shots
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          SDK="$ANDROID_HOME"; IMG="system-images;android-35;google_apis;x86_64"; ADB="$SDK/platform-tools/adb"
+          (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools > /dev/null
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "$IMG" -d pixel_6
-          "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect > emulator.log 2>&1 &
-          ADB="$SDK/platform-tools/adb"; $ADB wait-for-device
-          timeout 400 bash -c "until [ \"\$($ADB shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
+          "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect > shots/emulator.log 2>&1 &
+          timeout 360 bash -c "until [ \"\$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
           $ADB install -r out/ChessRealms.apk
-          mkdir -p shots; $ADB logcat -c
+          $ADB logcat -c
           $ADB shell am start -W -n com.chessrealms.game/.MainActivity
-          sleep 75; $ADB exec-out screencap -p > shots/android.png
+          # Tap a button by its label, as a player would.
+          press() {
+            for i in $(seq 1 20); do
+              $ADB shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+              XY=$($ADB shell cat /sdcard/ui.xml 2>/dev/null | python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else None")
+              if [ -n "$XY" ] && [ "$XY" != None ]; then $ADB shell input tap $XY; echo "pressed $1 at $XY"; return 0; fi
+              sleep 4
+            done
+            echo "no button $1"
+          }
+          sleep 45; $ADB exec-out screencap -p > shots/android-1-start.png
+          press "Skip for now"; sleep 4; $ADB exec-out screencap -p > shots/android-2-menu.png
+          press "Play"; sleep 60; $ADB exec-out screencap -p > shots/android-3-match.png
           $ADB shell pidof com.chessrealms.game && echo "still running"
-          $ADB logcat -d | grep -iE "chessrealms|capacitor|AndroidRuntime|chromium" | tail -80 > shots/android.log
+          $ADB logcat -d | grep -iE "chessrealms|capacitor|AndroidRuntime|chromium" | tail -150 > shots/android.log
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: android-screenshot, path: shots/, if-no-files-found: ignore }
