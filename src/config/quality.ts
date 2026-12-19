@@ -23,7 +23,7 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<ResolvedQuality, QualityPreset> = {
   low: { maxPixelRatio: 1, minPixelRatio: 0.6, shadowMapSize: 1024, softShadows: false, msaaSamples: 0, bloom: false, particles: 0.35, maxPointLights: 2, pieceSegments: 28, pixelBudget: 1.0 },
   medium: { maxPixelRatio: 1.5, minPixelRatio: 0.75, shadowMapSize: 2048, softShadows: true, msaaSamples: 2, bloom: true, particles: 0.7, maxPointLights: 4, pieceSegments: 40, pixelBudget: 2.2 },
-  high: { maxPixelRatio: 2, minPixelRatio: 1, shadowMapSize: 2048, softShadows: true, msaaSamples: 4, bloom: true, particles: 1, maxPointLights: 8, pieceSegments: 48, pixelBudget: 3.6 },
+  high: { maxPixelRatio: 2, minPixelRatio: 1, shadowMapSize: 4096, softShadows: true, msaaSamples: 4, bloom: true, particles: 1, maxPointLights: 8, pieceSegments: 48, pixelBudget: 3.6 },
 };
 
 /** Rough device tier guess used by "Auto". Adaptive resolution corrects mistakes at runtime. */
@@ -71,7 +71,8 @@ export function isTouchDevice(): boolean {
 /**
  * The preset to actually render with. Phones and tablets get a lighter variant of the same tier:
  * their GPUs are far weaker and they throttle when hot, which is what made long sessions lag.
- * Their dense screens hide the difference (no MSAA needed, fewer lamps, lighter piece meshes).
+ * Edges stay smooth with 2x MSAA, which mobile GPUs resolve almost for free; adaptive resolution and the
+ * Auto tier step down by themselves on phones that cannot hold the frame rate.
  */
 export function presetFor(name: ResolvedQuality): QualityPreset {
   const base = QUALITY_PRESETS[name];
@@ -79,13 +80,13 @@ export function presetFor(name: ResolvedQuality): QualityPreset {
   const tablet = Math.min(screen.width, screen.height) >= 700;
   return {
     ...base,
-    msaaSamples: 0,
+    msaaSamples: name === 'low' ? 0 : 2,
     softShadows: base.softShadows && name === 'high',
-    shadowMapSize: Math.min(base.shadowMapSize, 1024),
+    shadowMapSize: Math.min(base.shadowMapSize, name === 'high' ? 2048 : 1024),
     maxPointLights: Math.min(base.maxPointLights, tablet ? 3 : 2),
     pieceSegments: Math.min(base.pieceSegments, 32),
     particles: Math.min(base.particles, 0.6),
-    pixelBudget: Math.min(base.pixelBudget, tablet ? 2.0 : 1.15),
+    pixelBudget: Math.min(base.pixelBudget, tablet ? 2.4 : 1.5),
   };
 }
 

@@ -7,10 +7,9 @@ import { AI_LEVELS, CLOCK_LABELS } from '../config/gameConfig.ts';
 import { ARENA_THEMES, getArenaTheme } from '../config/arenaThemes.ts';
 import { PIECE_MATERIALS_LIST } from '../render/pieceMaterials.ts';
 import { prefetchArenas } from '../render/realms/prefetch.ts';
+import { enterLandscapePlay } from '../utils/device.ts';
 import type { ClockMode, GameMode, PieceColor } from '../types.ts';
 import { LogoMark, Segmented, softSpring, spring, tap } from './kit.tsx';
-
-type ColorChoice = PieceColor | 'random';
 
 export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSettings: () => void; onOpenHelp: () => void; onEditName: () => void }) {
   const s = useStore(game.store, st => ({
@@ -23,27 +22,22 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
     record: st.p1Record,
   }));
   const [view, setView] = useState<'setup' | 'arena'>('setup');
-  const [colorChoice, setColorChoice] = useState<ColorChoice>(s.p1.color);
   const [onlineTab, setOnlineTab] = useState<'host' | 'join'>('host');
   const [joinCode, setJoinCode] = useState('');
 
-  const whiteOwner = s.p1.color === 'w' ? 'p1' : 'p2';
-  const blackOwner = whiteOwner === 'p1' ? 'p2' : 'p1';
-  const whiteMat = s[whiteOwner].material;
-  const blackMat = s[blackOwner].material;
+  const oppMat = PIECE_MATERIALS_LIST.find(m => m.id === s.p2.material) ?? PIECE_MATERIALS_LIST[1];
   const arena = getArenaTheme(s.arena);
 
   const play = () => {
     tap();
+    void enterLandscapePlay();
     if (s.mode === 'online') {
-      if (onlineTab === 'host') void game.hostOnline(colorChoice);
+      if (onlineTab === 'host') void game.hostOnline('w');
       else void game.joinOnline(joinCode);
       return;
     }
-    if (s.mode === 'vs_ai') {
-      const c: PieceColor = colorChoice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorChoice;
-      game.updatePlayer('p1', { color: c });
-    }
+    // You always open the game (light side); your chosen set is yours whichever side that is.
+    if (s.mode === 'vs_ai' && s.p1.color !== 'w') game.updatePlayer('p1', { color: 'w' });
     game.startMatch();
   };
 
@@ -112,17 +106,6 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
                         ))}
                       </div>
                       <p className="t-footnote c-3 mt-2">{AI_LEVELS.find(l => l.id === s.aiLevel)?.tagline}</p>
-                      <Label>Play as</Label>
-                      <Segmented
-                        label="Your colour"
-                        value={colorChoice}
-                        onChange={setColorChoice}
-                        options={[
-                          { value: 'w', label: 'White' },
-                          { value: 'b', label: 'Black' },
-                          { value: 'random', label: 'Random' },
-                        ]}
-                      />
                     </>
                   )}
 
@@ -148,9 +131,7 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
                       <Segmented label="Host or join" value={onlineTab} onChange={setOnlineTab} options={[{ value: 'host', label: 'Create room' }, { value: 'join', label: 'Join room' }]} />
                       {onlineTab === 'host' ? (
                         <>
-                          <Label>Your colour</Label>
-                          <Segmented label="Your colour" value={colorChoice} onChange={setColorChoice} options={[{ value: 'w', label: 'White' }, { value: 'b', label: 'Black' }, { value: 'random', label: 'Random' }]} />
-                          <p className="t-footnote c-3 mt-2">You’ll get a code to share with a friend.</p>
+                          <p className="t-footnote c-3 mt-3">You’ll get a code to share with a friend. You make the first move.</p>
                         </>
                       ) : (
                         <input
@@ -184,11 +165,15 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
                   </p>
                 </>
               ) : (
-                <div className="group-card px-4 py-3 space-y-3">
-                  <SwatchRow label="White" value={whiteMat} onChange={m => game.updatePlayer(whiteOwner, { material: m })} />
-                  <div style={{ borderTop: 'var(--hairline)' }} />
-                  <SwatchRow label="Black" value={blackMat} onChange={m => game.updatePlayer(blackOwner, { material: m })} />
-                </div>
+                <>
+                  <div className="group-card px-4 py-3">
+                    <SwatchRow label={s.mode === 'pass_and_play' ? `${s.p1.name || 'Player 1'}’s pieces` : 'Your pieces'} value={s.p1.material} onChange={m => game.updatePlayer('p1', { material: m })} />
+                  </div>
+                  <div className="opp-pieces">
+                    <span className="opp-swatch" style={{ background: `radial-gradient(circle at 35% 30%, #ffffffaa 0%, ${oppMat.swatch} 38%, ${oppMat.swatchEdge} 100%)` }} aria-hidden="true" />
+                    <span className="t-footnote c-2">{s.mode === 'pass_and_play' ? (s.p2.name || 'Player 2') : 'Opponent'} plays <b className="c-1">{oppMat.name}</b>, picked to contrast with yours.</span>
+                  </div>
+                </>
               )}
 
               {/* Arena */}
@@ -348,7 +333,7 @@ function ArenaPicker({ current, onDone }: { current: string; onDone: () => void 
           </motion.div>
           <div className="t-subhead c-2 truncate" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.7)' }}>{selected.tagline}</div>
         </div>
-        <button className="btn btn-light shrink-0" onClick={() => { tap(); onDone(); }}>
+        <button data-back className="btn btn-light shrink-0" onClick={() => { tap(); onDone(); }}>
           <Check size={18} strokeWidth={2.6} /> Done
         </button>
       </div>

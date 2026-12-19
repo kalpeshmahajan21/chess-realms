@@ -322,6 +322,8 @@ export async function createLibrary(ctx: RealmContext): Promise<Realm> {
     far: 400,
     seatPolar: 1.02,
     menuPolar: 1.18,
+    maxZoom: 2.6,
+    maxPolar: 1.4,
     update(dt) {
       t += dt;
       if (lights[1]) lights[1].intensity = 30 + Math.sin(t * 13) * 2 + Math.sin(t * 7.3) * 1.5;

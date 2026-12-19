@@ -11,7 +11,7 @@ import type {
   AIDifficulty, CameraPreset, CapturedPiecesState, GameMode, GameSettings, PlayerProfile,
 } from '../types.ts';
 import type { RemoteMovePayload } from '../utils/onlineMultiplayer.ts';
-import { PIECE_MATERIALS_LIST } from '../render/pieceMaterials.ts';
+import { PIECE_MATERIALS_LIST, contrastFor } from '../render/pieceMaterials.ts';
 
 export type Screen = 'loading' | 'menu' | 'playing' | 'gameover';
 
@@ -166,17 +166,20 @@ export class GameController {
     const name = loadName();
     const settings = loadSettings();
     const p1Name = name || 'Player 1';
-    const p1Color = setup.p1Color ?? 'w';
+    // You always take the first move (the light side); the opponent's set is the contrast to yours.
+    const p1Color: PieceColor = 'w';
     const mode = setup.mode ?? 'vs_ai';
-    const aiLevel = setup.aiLevel ?? 'hard_2';
+    // Every launch starts on Beginner; the player steps up from there.
+    const aiLevel: AIDifficulty = 'beginner';
+    const p1Material = setup.p1Material ?? 'marble';
     const p2Name = mode === 'vs_ai' ? aiDisplayName(aiLevel) : setup.p2Name || 'Player 2';
     this.store = createStore<GameState>({
       screen: 'loading',
       mode,
       aiLevel,
       arena: setup.arena ?? 'traditional',
-      p1: { name: p1Name, color: p1Color, material: setup.p1Material ?? 'marble' },
-      p2: { name: p2Name, color: p1Color === 'w' ? 'b' : 'w', material: setup.p2Material ?? 'obsidian' },
+      p1: { name: p1Name, color: p1Color, material: p1Material },
+      p2: { name: p2Name, color: 'b', material: contrastFor(p1Material) },
       settings,
       fen: START_FEN,
       turn: 'w',
@@ -284,6 +287,8 @@ export class GameController {
     const other = which === 'p1' ? 'p2' : 'p1';
     const update: Partial<GameState> = { [which]: next };
     if (patch.color) update[other] = { ...s[other], color: patch.color === 'w' ? 'b' : 'w' };
+    // Picking your pieces picks the opponent's too: the clearest contrast (online, the guest's own pick wins on connect).
+    if (which === 'p1' && patch.material) update.p2 = { ...(update.p2 ?? s.p2), material: contrastFor(patch.material) };
     this.store.set(update);
     if (which === 'p1' && patch.name !== undefined) {
       try {

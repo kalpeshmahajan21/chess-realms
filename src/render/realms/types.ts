@@ -34,6 +34,10 @@ export interface Realm {
   readonly seatPolar?: number;
   /** Camera angle for the slow menu orbit (lower shows more of the surroundings). */
   readonly menuPolar?: number;
+  /** How far the player may pull the camera back (× the board-framing distance) to look around. Default 1.7. */
+  readonly maxZoom?: number;
+  /** Lowest the player may tilt the camera (radians from vertical). Default 1.32. */
+  readonly maxPolar?: number;
   update(dt: number, time: number): void;
   /** Called when a capture lands (crowd cheer, camera flashes, etc.). */
   onImpact?(at: THREE.Vector3): void;

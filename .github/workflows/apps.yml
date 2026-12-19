@@ -1,0 +1,92 @@
+# Builds the Android and iOS apps from the same game code, then starts each one on a virtual phone and
+# takes a screenshot. Download the results from the run's "Artifacts" section.
+name: Mobile apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', 'public/**', 'android/**', 'ios/**', 'package.json', 'capacitor.config.ts', '.github/workflows/apps.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: bun install --frozen-lockfile
+      - run: bun run app:sync
+      - name: Build the APK (installable) and the Play Store bundle (needs your signing key)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug bundleRelease --no-daemon
+          mkdir -p ../out
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/ChessRealms.apk
+          cp app/build/outputs/bundle/release/app-release.aab ../out/ChessRealms-unsigned.aab
+      - uses: actions/upload-artifact@v7
+        with: { name: ChessRealms-Android, path: out/ }
+      - name: Start it on a virtual phone
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="$ANDROID_HOME"; IMG="system-images;android-35;google_apis;x86_64"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools > /dev/null
+          echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "$IMG" -d pixel_6
+          "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -gpu swiftshader_indirect > emulator.log 2>&1 &
+          ADB="$SDK/platform-tools/adb"; $ADB wait-for-device
+          timeout 400 bash -c "until [ \"\$($ADB shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
+          $ADB install -r out/ChessRealms.apk
+          mkdir -p shots; $ADB logcat -c
+          $ADB shell am start -W -n com.chessrealms.game/.MainActivity
+          sleep 75; $ADB exec-out screencap -p > shots/android.png
+          $ADB shell pidof com.chessrealms.game && echo "still running"
+          $ADB logcat -d | grep -iE "chessrealms|capacitor|AndroidRuntime|chromium" | tail -80 > shots/android.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: android-screenshot, path: shots/, if-no-files-found: ignore }
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run app:sync
+      - name: Build for the iPhone simulator, and an unsigned iPhone build (needs your Apple account to install)
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet build
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build/dev CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p ../../out/Payload
+          cp -R build/dev/Build/Products/Release-iphoneos/App.app ../../out/Payload/
+          cd ../../out && zip -qry ChessRealms-unsigned.ipa Payload && rm -rf Payload
+      - uses: actions/upload-artifact@v7
+        with: { name: ChessRealms-iOS, path: out/ }
+      - name: Start it on a virtual iPhone
+        continue-on-error: true
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          xcrun simctl install "$ID" ios/App/build/sim/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$ID" com.chessrealms.game
+          sleep 60; mkdir -p shots; xcrun simctl io "$ID" screenshot shots/ios.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: ios-screenshot, path: shots/, if-no-files-found: ignore }

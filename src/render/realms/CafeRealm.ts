@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetScope } from './assets.ts';
-import { animateSitter, box, Drifters, glowTexture, makeSitter, place, rng, Sitter, tiled, worldUV } from './kit.ts';
+import { animateSitter, box, Drifters, glowTexture, makeSitter, place, rng, Sitter, tiled, veinedMarble, worldUV } from './kit.ts';
 import type { Realm, RealmContext, RealmLighting } from './types.ts';
 
 /*
@@ -9,7 +9,7 @@ import type { Realm, RealmContext, RealmLighting } from './types.ts';
  * Terracotta floor, azulejo tile wainscot, whitewashed walls and dark beams; arched windows with iron rejas
  * looking onto a dusk plaza; a bar with bottles and hanging jamón; Gallinera tables and chairs where
  * patrons sit over coffee and their own chess games. The board stands on a marble bistro table with a
- * steaming café con leche and a croissant beside it.
+ * steaming café con leche at each player's side.
  *
  * 1 unit = 10 cm. Board top y = 0, floor y = FLOOR.
  */
@@ -157,13 +157,13 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   group.name = 'Realm:cafe';
   const r = rng(1492);
 
-  const [env, terracotta, plaster, darkWood, marble, chair, table, chessSet, croissant, bottles, barrel, chandelier, chalkboard, plant, jug, smallTable] = await Promise.all([
+  const [env, terracotta, plaster, darkWood, marble, chair, table, chessSet, bottles, barrel, chandelier, chalkboard, plant, jug, smallTable] = await Promise.all([
     assets.hdr('hdri/warm_restaurant_night_1k.hdr'),
     assets.pbr('terracotta_floor_tiles'),
     assets.pbr('white_plaster_rough_01'),
     assets.pbr('dark_wood'),
     assets.pbr('marble_01'),
-    ...['gallinera_chair', 'gallinera_table', 'chess_set', 'croissant', 'wine_bottles_01', 'wine_barrel_01', 'lantern_chandelier_01', 'standing_chalkboard_01', 'potted_plant_01', 'jug_01', 'round_wooden_table_01'].map(n =>
+    ...['gallinera_chair', 'gallinera_table', 'chess_set', 'wine_bottles_01', 'wine_barrel_01', 'lantern_chandelier_01', 'standing_chalkboard_01', 'potted_plant_01', 'jug_01', 'round_wooden_table_01'].map(n =>
       assets.model(`models/${n}.glb`).catch(() => null)
     ),
   ]);
@@ -180,6 +180,8 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   const tileMat = assets.track(new THREE.MeshPhysicalMaterial({ map: azTex, roughness: 0.25, clearcoat: 0.6, clearcoatRoughness: 0.15 }));
   const ironMat = assets.track(new THREE.MeshStandardMaterial({ color: 0x1a1816, metalness: 0.8, roughness: 0.5 }));
   const marbleMat = assets.track(new THREE.MeshPhysicalMaterial({ ...tiled(assets, marble, 1), color: 0xf0ece4, clearcoat: 0.6, clearcoatRoughness: 0.12 }));
+  // Our table top is one seamless slab of veined marble (the tiled floor marble showed joint lines under the board).
+  const slabMat = assets.track(new THREE.MeshPhysicalMaterial({ map: veinedMarble(assets, { seed: 31 }), color: 0xffffff, roughness: 0.34, clearcoat: 0.4, clearcoatRoughness: 0.32, normalMap: marble.normalMap, normalScale: new THREE.Vector2(0.08, 0.08) }));
   const brass = assets.track(new THREE.MeshStandardMaterial({ color: 0xc8a050, metalness: 1, roughness: 0.3 }));
   const chrome = assets.track(new THREE.MeshStandardMaterial({ color: 0xdadde2, metalness: 1, roughness: 0.15 }));
 
@@ -338,11 +340,20 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   };
   addMerged(plasterParts, plasterMat, false);
   addMerged(tileParts, tileMat, false);
-  addMerged(beamParts, beamMat);
+  // The ceiling beams sit between the key light and the table: if they cast, their straight shadows cut
+  // hard lines across the tabletop.
+  addMerged(beamParts, beamMat, false);
   addMerged(ironParts, ironMat);
 
   // ------------------------------------------------------------------ our table: marble bistro top on a cast-iron base
-  const top = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(9.6, 9.6, 0.8, 64)), marbleMat);
+  const topGeo = assets.track(new THREE.CylinderGeometry(9.6, 9.6, 0.8, 96));
+  // Planar UVs on the top face so the slab texture is not pinched toward the centre.
+  {
+    const pos = topGeo.attributes.position as THREE.BufferAttribute;
+    const uv = topGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i)) > 0.39) uv.setXY(i, pos.getX(i) / 19.2 + 0.5, pos.getZ(i) / 19.2 + 0.5);
+  }
+  const top = new THREE.Mesh(topGeo, slabMat);
   top.position.y = -0.33 - 0.4;
   const edge = new THREE.Mesh(assets.track(new THREE.TorusGeometry(9.6, 0.25, 8, 64).rotateX(Math.PI / 2)), brass);
   edge.position.y = -0.73;
@@ -360,7 +371,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   const ceramic = assets.track(new THREE.MeshPhysicalMaterial({ color: 0xf6f3ec, roughness: 0.25, clearcoat: 0.8 }));
   const saucer = new THREE.Mesh(assets.track(new THREE.LatheGeometry([[0, 0], [1.3, 0], [2.2, 0.15], [2.4, 0.35], [2.3, 0.4], [1.4, 0.22], [0, 0.22]].map(([a, b]) => new THREE.Vector2(a, b)), 32)), ceramic);
   const body = new THREE.Mesh(assets.track(new THREE.LatheGeometry([[0, 0.2], [0.9, 0.2], [1.25, 0.6], [1.45, 1.6], [1.5, 2.4], [1.38, 2.4], [1.33, 1.6], [1.15, 0.7], [0, 0.6]].map(([a, b]) => new THREE.Vector2(a, b)), 32)), ceramic);
-  const coffee = new THREE.Mesh(assets.track(new THREE.CircleGeometry(1.36, 32).rotateX(-Math.PI / 2)), assets.track(new THREE.MeshPhysicalMaterial({ color: 0x8a5a32, roughness: 0.15, clearcoat: 1 })));
+  const coffee = new THREE.Mesh(assets.track(new THREE.CircleGeometry(1.36, 32).rotateX(-Math.PI / 2)), assets.track(new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.5 })));
   coffee.position.y = 2.1;
   const handle = new THREE.Mesh(assets.track(new THREE.TorusGeometry(0.55, 0.13, 8, 16, Math.PI * 1.3)), ceramic);
   handle.position.set(1.65, 1.4, 0);
@@ -373,10 +384,17 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   cup.scale.setScalar(0.62);
   cup.position.set(6.4, -1.13 + 0.4, 4.6);
   group.add(cup);
-  place(group, croissant, 0.85, -6.6, -1.13 + 0.4, 4.4, 0.8);
+  // The same coffee at the other player's right hand, across the board.
+  const cupB = cup.clone();
+  cupB.position.set(-6.4, -1.13 + 0.4, -4.6);
+  cupB.rotation.y = Math.PI;
+  group.add(cupB);
   const steamTex = assets.track(glowTexture('rgba(255,255,255,0.5)', 'rgba(255,255,255,0.12)'));
-  const steam = new Drifters(assets, 26, new THREE.Vector3(1, 3.5, 1), new THREE.Vector3(6.4, 2, 4.6), { color: 0xffffff, size: 0.8, tex: steamTex, wind: new THREE.Vector3(0.05, 0.9, 0.02), opacity: 0.16 });
-  group.add(steam.points);
+  const steams = [cup, cupB].map(c => {
+    const d = new Drifters(assets, 22, new THREE.Vector3(1, 3.5, 1), new THREE.Vector3(c.position.x, 2, c.position.z), { color: 0xffffff, size: 0.8, tex: steamTex, wind: new THREE.Vector3(0.05, 0.9, 0.02), opacity: 0.16 });
+    group.add(d.points);
+    return d;
+  });
 
   // ------------------------------------------------------------------ other tables with patrons
   const sitters: Sitter[] = [];
@@ -432,7 +450,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   lampPts.forEach((p, i) => bulbs.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y + 2.5, p.z)));
   group.add(bulbs);
   const lights = lampPts.slice(0, Math.max(2, ctx.quality.maxPointLights)).map((p, i) => {
-    const l = new THREE.PointLight(0xffc489, i === 0 ? 260 : 190, 70, 2);
+    const l = new THREE.PointLight(0xffc489, i === 0 ? 125 : 190, 70, 2);
     l.position.set(p.x, p.y + 1, p.z);
     group.add(l);
     return l;
@@ -449,7 +467,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
     hemiIntensity: 0.2,
     exposure: 1.05,
     fog: null,
-    bloom: { strength: 0.3, threshold: 1.4 },
+    bloom: { strength: 0.26, threshold: 2.1 },
     grade: { saturation: 1.04, contrast: 1.05, tint: 0.03, vignette: 0.3 },
   };
 
@@ -460,9 +478,11 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
     far: 1200,
     seatPolar: 1.04,
     menuPolar: 1.24,
+    maxZoom: 2.4,
+    maxPolar: 1.4,
     update(dt, time) {
       sitters.forEach(s => animateSitter(s, time));
-      steam.update(dt, time);
+      steams.forEach(d => d.update(dt, time));
       lights.forEach((l, i) => (l.intensity = (i === 0 ? 260 : 190) * (0.97 + Math.sin(time * 3 + i) * 0.03)));
     },
     onImpact() {

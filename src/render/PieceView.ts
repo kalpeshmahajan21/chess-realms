@@ -366,16 +366,10 @@ export class PieceView {
   private knockOver(victim: PieceObject, dir: THREE.Vector3, slow: number): Promise<void> {
     this.dying.add(victim);
     const mesh = victim.mesh;
-    // Fade needs its own material instance.
-    const src = mesh.material;
-    const cloned = (Array.isArray(src) ? src : [src]).map(m => {
-      const c = (m as THREE.MeshPhysicalMaterial).clone();
-      c.transparent = true;
-      return c;
-    });
-    mesh.material = Array.isArray(src) ? cloned : cloned[0];
-    mesh.userData.ownMaterial = true;
+    // The piece keeps its shared material and shrinks away as it sinks. (A see-through copy for a fade made
+    // the GPU compile a fresh shader on every capture: a visible half-second freeze, worst on phones.)
     mesh.castShadow = true;
+    const s0 = mesh.scale.clone();
     const start = mesh.position.clone();
     const h = PIECE_HEIGHT[victim.type];
     const axis = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
@@ -396,7 +390,8 @@ export class PieceView {
       // Sink and fade after landing
       const st = Math.max(0, (time - fallTime) / 0.5);
       mesh.position.y -= ease.inQuad(st) * 0.45;
-      cloned.forEach(m => (m.opacity = 1 - ease.inQuad(st)));
+      const k = Math.max(0.001, 1 - ease.inQuad(st));
+      mesh.scale.set(s0.x * k, s0.y * k, s0.z * k);
       if (t >= 1) {
         mesh.visible = false;
       }
@@ -448,26 +443,25 @@ export class PieceView {
   }
 
   /** Axis-aligned pick boxes (cheap hover picking against tall pieces). */
-  pick(ray: THREE.Ray): number | null {
-    let best: number | null = null;
-    let bestDist = Infinity;
+  /** Squares of the pieces under the ray, nearest first. */
+  pick(ray: THREE.Ray): number[] {
+    const hits = new Map<number, number>();
     const box = new THREE.Box3();
     const hit = new THREE.Vector3();
     this.pieces.forEach((o, sq) => {
       if (!o.mesh.visible) return;
+      // Wide foot, slim body: follows the silhouette, so a click beside a queen's neck reaches the pawn behind it.
       const p = o.mesh.position;
-      const r = 0.3;
-      box.min.set(p.x - r, p.y, p.z - r);
-      box.max.set(p.x + r, p.y + PIECE_HEIGHT[o.type], p.z + r);
-      if (ray.intersectBox(box, hit)) {
+      const h = PIECE_HEIGHT[o.type];
+      for (const [r, y0, y1] of [[0.32, 0, 0.3], [o.type === 'n' || o.type === 'r' ? 0.25 : 0.19, 0.3, 1]]) {
+        box.min.set(p.x - r, p.y + h * y0, p.z - r);
+        box.max.set(p.x + r, p.y + h * y1, p.z + r);
+        if (!ray.intersectBox(box, hit)) continue;
         const d = hit.distanceTo(ray.origin);
-        if (d < bestDist) {
-          bestDist = d;
-          best = sq;
-        }
+        if (d < (hits.get(sq) ?? Infinity)) hits.set(sq, d);
       }
     });
-    return best;
+    return [...hits.entries()].sort((a, b) => a[1] - b[1]).map(([sq]) => sq);
   }
 
   /** Highest point of a piece (for camera/particles). */

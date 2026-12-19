@@ -17,7 +17,7 @@
 
 <br><br>
 
-**Play the computer, a friend on the same device, or a friend online — across eight hand-built 3D worlds,<br>with a capture cinematic on every take.** No install, no sign-up: it runs in any modern browser.
+**Play the computer, a friend on the same device, or a friend online — across eight hand-built 3D worlds,<br>with a capture cinematic on every take.** No sign-up: it runs in any modern browser, offline once downloaded,<br>and as an Android and iOS app.
 
 </div>
 
@@ -42,7 +42,7 @@ Every arena is modelled in real 3D around the board and lit by real HDR light, u
   </tr>
   <tr>
     <td width="25%"><img src="public/realms/thumbs/japan.jpg" alt="Kyoto Garden"><br><b>Kyoto Garden</b><br><sub>Tea house, koi pond and cherry blossom</sub></td>
-    <td width="25%"><img src="public/realms/thumbs/usa.jpg" alt="Metropolis Night"><br><b>Metropolis Night</b><br><sub>Rooftop helipad above the city</sub></td>
+    <td width="25%"><img src="public/realms/thumbs/usa.jpg" alt="Metropolis Night"><br><b>Metropolis Night</b><br><sub>Penthouse terrace above the city</sub></td>
     <td width="25%"><img src="public/realms/thumbs/egypt.jpg" alt="Pharaoh Sands"><br><b>Pharaoh Sands</b><br><sub>Temple of the pyramids at sunset</sub></td>
     <td width="25%"><img src="public/realms/thumbs/royal_kingdom.jpg" alt="Spanish Café"><br><b>Spanish Café</b><br><sub>Café con leche and chess in Seville</sub></td>
   </tr>
@@ -54,12 +54,14 @@ Every arena is modelled in real 3D around the board and lit by real HDR light, u
 |---|---|
 | 🎬 **Capture cinematics** | Every capture plays a short, varied camera shot with slow motion, shatter and dust — skippable with a tap or <kbd>Space</kbd>. |
 | 🤖 **Five AI levels** | Beginner (≈600) to Master (≈2400). The search runs in a Web Worker, so the board never freezes while it thinks. |
-| 🌐 **Online rooms** | Create a room, share the code, play a friend over WebRTC. Each player picks their own piece set. |
+| 🌐 **Online rooms** | Create a room, share the code, play a friend over WebRTC. Each player picks their own pieces. |
 | 👥 **Local two-player** | Pass-and-play on one device, with the camera turning to whoever's move it is. |
 | 💎 **Seven piece finishes** | Marble, obsidian, silver, gold, sapphire, ruby and jade, physically based. |
 | 📱 **Phone, tablet, desktop** | Responsive glass UI tested on 12 screen sizes; one-tap **2D / 3D** view on phones. |
 | ⚡ **Built to stay smooth** | Lighter detail on phones, adaptive resolution, a 30 fps idle mode that stops phones heating up, and an Auto quality that steps down by itself on weak GPUs. |
-| 🎵 **Procedural audio** | Every sound and each arena's ambience is synthesised in the browser — no audio files. |
+| 🎵 **A score for every arena** | Koto and shakuhachi in Kyoto, oud and ney in Egypt, sitar and tabla at the palace, Rhodes and walking bass over the city, flamenco guitar in the café… composed live in the browser, no audio files. |
+| 🔄 **Look around** | Orbit a full 360°, tilt from table level to straight above, and pull back to take in the whole arena. |
+| ✈️ **Plays offline** | Settings → Graphics → *Arenas offline* stores all eight worlds (38 MB) at full quality. |
 | 🏆 **Highlights & records** | Best-moment replay after each game, win/loss record and head-to-head history on the device. |
 | ⌨️ **Keyboard & gamepad** | Play the whole game without a mouse. |
 
@@ -68,6 +70,21 @@ Every arena is modelled in real 3D around the board and lit by real HDR light, u
 <p align="center">
   <img src="docs/media/phones.jpg" alt="Chess Realms on phones: menu, 3D view, 2D view and arena picker" width="92%">
 </p>
+
+Phones play sideways: the board fills the height, players sit on the left and the controls on the right.
+
+### Android and iOS apps
+
+The same game ships as native apps ([Capacitor](https://capacitorjs.com)), with every arena inside the app. Each push to `main` builds them
+in [GitHub Actions](https://github.com/kalpeshmahajan21/chess-realms/actions/workflows/apps.yml); open the latest run and download from **Artifacts**:
+
+| File | What it is |
+|---|---|
+| `ChessRealms.apk` | Android app, ready to install on a phone (allow "install unknown apps") |
+| `ChessRealms-unsigned.aab` | Android bundle for Google Play, once signed with your upload key |
+| `ChessRealms-unsigned.ipa` | iPhone/iPad build; Apple requires signing it with an Apple Developer account before it can be installed |
+
+To work on them locally: `npm run app:sync`, then open `android/` in Android Studio or `ios/App/App.xcodeproj` in Xcode.
 
 ## 🧭 How it's built
 
@@ -124,9 +141,12 @@ src/
   engine/                 Rules engine, AI search, Web Worker + client
   render/                 ChessScene, CameraRig, pieces, board, effects, post FX
   render/realms/          One file per arena + shared kit and asset loader
-  audio/soundEngine.ts    Procedural SFX and ambience
+  audio/soundEngine.ts    Procedural sound effects
+  audio/arenaMusic.ts     Generative score for each arena
   input/useControls.ts    Keyboard + gamepad
   ui/                     Design-system kit and every screen
+public/sw.js              Offline support (service worker)
+android/, ios/            Native app shells (Capacitor)
 public/realms/            HDRIs, textures, models and NASA maps, loaded per arena
 docs/                     Credits, changelog, media
 ```

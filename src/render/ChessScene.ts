@@ -1,3 +1,5 @@
+import { isNativeApp } from '../utils/device.ts';
+import { shareScreenshot } from '../utils/native.ts';
 import * as THREE from 'three';
 import type { GameController, GameState, ViewEvents } from '../game/GameController.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
@@ -115,6 +117,8 @@ export class ChessScene {
   private lastRender = 0;
   private tickCount = 0;
   private slowChecks = 0;
+  /** A lower Auto tier was chosen mid-match; applied in full at the menu. */
+  private tierPending = false;
   /** How long the last arena took to load and build (ms), for tests. */
   private lastArenaMs = 0;
   /** Recently used arenas kept built (see realmCacheLimit). */
@@ -228,8 +232,11 @@ export class ChessScene {
     const name = resolveQuality(q);
     if (!initial && name === this.qualityName) return;
     this.qualityName = name;
+    this.tierPending = false;
     this.quality = presetFor(name);
-    setLiteAssets(isTouchDevice() || name === 'low');
+    // Phones get the same full-resolution arenas as computers (they can be stored offline from Settings);
+    // only the Low tier uses the lighter files.
+    setLiteAssets(name === 'low');
     this.pixelRatio = this.maxPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height, false);
@@ -249,6 +256,35 @@ export class ChessScene {
       this.clearRealmCache(); // built for the old quality tier
       this.setArena(this.game.state.arena, true);
       if (this.configurePieces()) this.pieces.sync(this.game.engine.state.board, { rebuild: true });
+    }
+  }
+
+  /**
+   * Auto stepped down during a match. Rebuilding the arena and pieces for the lower tier would freeze the game
+   * for seconds, so only lighten what can change instantly; the full switch happens back at the menu.
+   */
+  private easeQuality() {
+    if (this.tierPending) return;
+    this.tierPending = true;
+    const lower = presetFor(resolveQuality('auto'));
+    this.quality = { ...this.quality, maxPixelRatio: lower.maxPixelRatio, minPixelRatio: lower.minPixelRatio, pixelBudget: lower.pixelBudget, particles: lower.particles };
+    this.effects.intensity = lower.particles;
+    // A smaller shadow map is the biggest saving on weak GPUs and needs no shader changes.
+    this.sun.shadow.mapSize.set(lower.shadowMapSize, lower.shadowMapSize);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.shadowDirty = 3;
+  }
+
+  /** Build every shader the match can need (hit rings, debris, hints…) now, so none compiles mid-capture. */
+  private warmShaders() {
+    const prev = this.renderer.getRenderTarget();
+    try {
+      this.renderer.setRenderTarget(this.post.composer.renderTarget1);
+      this.renderer.compile(this.scene, this.rig.camera);
+      this.effects.drawOnce(() => this.renderFrame(0));
+    } finally {
+      this.renderer.setRenderTarget(prev);
     }
   }
 
@@ -342,6 +378,7 @@ export class ChessScene {
     this.shadowDirty = 3;
     // The arena may change the preferred camera angle.
     this.updateCameraIntent(this.game.state, null);
+    this.warmShaders();
   }
 
   private async loadScannedBoard(scan: NonNullable<ArenaTheme['board']['scan']>, scope: AssetScope): Promise<ScannedBoard> {
@@ -397,6 +434,9 @@ export class ChessScene {
     sc.updateProjectionMatrix();
     this.rig.preferredPolar = realm.seatPolar ?? 0.92;
     this.menuPolar = realm.menuPolar ?? Math.max(1.02, this.rig.preferredPolar + 0.04);
+    // Players can pull back and tilt to look around the whole arena (outdoor arenas allow more).
+    this.rig.maxZoom = realm.maxZoom ?? 1.7;
+    this.rig.maxPolar = realm.maxPolar ?? 1.32;
     this.rig.camera.far = realm.far;
     this.rig.camera.updateProjectionMatrix();
     this.post.applyRealm(L.bloom, L.grade);
@@ -415,6 +455,8 @@ export class ChessScene {
     sc.updateProjectionMatrix();
     this.rig.preferredPolar = 0.92;
     this.menuPolar = 1.02;
+    this.rig.maxZoom = 1.7;
+    this.rig.maxPolar = 1.32;
     this.rig.camera.far = 220;
     this.rig.camera.updateProjectionMatrix();
     this.renderer.toneMappingExposure = L.exposure;
@@ -539,6 +581,7 @@ export class ChessScene {
     this.prevState = s;
     if (!p || p.arena !== s.arena) this.transitionArena(s.arena);
     if (!p || p.settings.graphicsQuality !== s.settings.graphicsQuality) this.applyQuality(s.settings.graphicsQuality);
+    else if (this.tierPending && s.screen === 'menu') this.applyQuality(s.settings.graphicsQuality);
     if (!p || p.settings.showCoordinates !== s.settings.showCoordinates) this.board.setCoordinatesVisible(s.settings.showCoordinates);
     if (p && (p.settings.ambientEffects !== s.settings.ambientEffects || p.settings.reducedMotion !== s.settings.reducedMotion)) {
       this.arena.setAmbientEffects(s.settings.ambientEffects, s.settings.ambientEffects ? 1 : 0);
@@ -690,9 +733,14 @@ export class ChessScene {
       this.renderFrame(0);
       try {
         const url = this.renderer.domElement.toDataURL('image/png');
+        const name = `chess-realms-${this.builtArena}-${Date.now()}.png`;
+        if (isNativeApp()) {
+          shareScreenshot(url, name).catch(() => this.game.toast('Screenshot is not available on this device.', 'warning'));
+          return;
+        }
         const a = document.createElement('a');
         a.href = url;
-        a.download = `chess-realms-${this.builtArena}-${Date.now()}.png`;
+        a.download = name;
         a.click();
         this.game.toast('Screenshot saved', 'success');
       } catch {
@@ -841,14 +889,32 @@ export class ChessScene {
     this.raycaster.setFromCamera(this.ndc, this.rig.camera);
   }
 
-  /** Square under the pointer: tall pieces win over the board square behind them. */
+  /**
+   * Square under the pointer: tall pieces win over the board square behind them. While a piece is selected,
+   * a press on the middle of a legal destination (where its dot is) plays the move even if the head of a
+   * piece standing in front overlaps that spot on screen.
+   */
   private pickSquare(x: number, y: number): number | null {
     this.setRay(x, y);
-    const viaPiece = this.pieces.pick(this.raycaster.ray);
-    if (viaPiece !== null) return viaPiece;
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return null;
-    return squareFromPoint(hit.x, hit.z);
+    const under = this.pieces.pick(this.raycaster.ray);
+    const hit = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+    const ground = hit ? squareFromPoint(hit.x, hit.z) : null;
+    if (!under.length) return ground;
+    const { selected, targets, turn } = this.game.state;
+    // Where pieces overlap on screen (the d and e pawns behind the queen and king), a press goes to the
+    // nearest one that can actually move.
+    if (ground !== null && !under.includes(ground) && this.game.engine.getPiece(ground)) under.push(ground);
+    let viaPiece = under[0];
+    if (under.length > 1 && this.game.engine.getPiece(viaPiece)?.color === turn) {
+      const movable = new Set(this.game.engine.generateLegalMoves().map(m => m.from));
+      viaPiece = under.find(sq => movable.has(sq)) ?? viaPiece;
+    }
+    const isTarget = (sq: number) => targets.some(t => t.sq === sq);
+    if (selected !== null && hit && ground !== null && ground !== viaPiece && isTarget(ground) && !isTarget(viaPiece)) {
+      const c = squareCenter(ground);
+      if (Math.hypot(hit.x - c.x, hit.z - c.z) < 0.34) return ground;
+    }
+    return viaPiece;
   }
 
   private onPointerDown(e: PointerEvent) {
@@ -1062,6 +1128,8 @@ export class ChessScene {
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
     if (this.adaptCooldown > 0) return;
+    // Changing resolution reallocates every buffer (a visible hitch): wait for a quiet moment, never mid-capture.
+    if (this.animator.busy || this.rig.inCinematic || this.game.state.animating) return;
     const max = this.maxPixelRatio();
     let next = this.pixelRatio;
     // Already at the lowest resolution and still slow: on Auto, step down a quality tier (remembered).
@@ -1070,7 +1138,8 @@ export class ChessScene {
       if (this.slowChecks >= 3 && this.game.state.settings.graphicsQuality === 'auto' && this.qualityName !== 'low') {
         this.slowChecks = 0;
         lowerAutoTier(this.qualityName);
-        this.applyQuality('auto');
+        if (this.game.state.screen === 'playing') this.easeQuality();
+        else this.applyQuality('auto');
         return;
       }
     } else {
@@ -1078,13 +1147,15 @@ export class ChessScene {
     }
     if (avg > 1 / 45) next = Math.max(this.quality.minPixelRatio, this.pixelRatio - 0.15);
     else if (avg < 1 / 58 && this.pixelRatio < max) next = Math.min(max, this.pixelRatio + 0.1);
-    if (Math.abs(next - this.pixelRatio) > 0.01) {
+    const before = this.pixelRatio;
+    if (Math.abs(next - before) > 0.01) {
       this.pixelRatio = next;
       this.renderer.setPixelRatio(next);
       this.renderer.setSize(this.width, this.height, false);
       this.post.setSize(this.width, this.height);
       this.effects.setViewportHeight(this.height, next);
-      this.adaptCooldown = 2;
+      // Going back up is optional, so take it slowly; this also stops the ratio bouncing up and down.
+      this.adaptCooldown = next > before ? 8 : 2;
       // Resizing clears the canvas; redraw now so the browser never shows a blank (black) frame.
       this.renderFrame(0);
     }

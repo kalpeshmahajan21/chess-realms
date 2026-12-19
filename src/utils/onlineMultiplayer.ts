@@ -1,6 +1,7 @@
 import Peer, { DataConnection } from 'peerjs';
 import { PieceColor, Move } from '../engine/chess.ts';
 import { ArenaId } from '../audio/soundEngine.ts';
+import { contrastFor } from '../render/pieceMaterials.ts';
 
 export type MultiplayerRole = 'host' | 'guest';
 
@@ -51,7 +52,7 @@ export interface MaterialInfo {
 
 /** The guest may not use the host's piece material; this picks a clearly different one instead. */
 export function contrastingMaterial(hostMaterial: string): string {
-  return hostMaterial === 'obsidian' ? 'marble' : 'obsidian';
+  return contrastFor(hostMaterial);
 }
 
 export interface MultiplayerCallbacks {

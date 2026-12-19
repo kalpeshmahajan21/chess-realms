@@ -74,7 +74,9 @@ export class PostFX {
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
-    if (q.msaaSamples === 0) {
+    // MSAA resolves before tone mapping, so bright edges (lamps, white china) can still stair-step at 2x:
+    // FXAA on the final image cleans those up.
+    if (q.msaaSamples <= 2) {
       this.fxaa = new ShaderPass(FXAAShader);
       this.composer.addPass(this.fxaa);
     }

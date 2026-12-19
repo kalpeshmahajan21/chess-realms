@@ -328,6 +328,20 @@ export class Effects {
     }
   }
 
+  /** Draw every effect mesh once, invisibly small, so the GPU has its shaders ready before the first capture. */
+  drawOnce(render: () => void) {
+    const ring = this.rings.find(r => !r.mesh.visible)?.mesh;
+    const count = this.debris.mesh.count;
+    if (ring) {
+      ring.scale.setScalar(1e-4);
+      ring.visible = true;
+    }
+    if (count === 0) this.debris.mesh.count = 1;
+    render();
+    if (ring) ring.visible = false;
+    this.debris.mesh.count = count;
+  }
+
   setViewportHeight(h: number, pixelRatio: number) {
     const s = h * pixelRatio * 0.5;
     this.sparks.setScale(s);

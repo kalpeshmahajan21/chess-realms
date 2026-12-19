@@ -133,6 +133,58 @@ export function glowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,2
 }
 
 /**
+ * Polished veined marble (one seamless slab, no tile joints), drawn once on a canvas.
+ * `base`/`vein` are CSS colours; returns an sRGB colour map and a matching roughness map.
+ */
+export function veinedMarble(scope: AssetScope, opts: { base?: string; cloud?: string; vein?: string; seed?: number; size?: number } = {}) {
+  const size = opts.size ?? 1024;
+  const r = rng(opts.seed ?? 7);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = opts.base ?? '#efe9df';
+  g.fillRect(0, 0, size, size);
+  // Soft clouding in the stone.
+  for (let i = 0; i < 90; i++) {
+    const x = r() * size, y = r() * size, rad = size * (0.05 + r() * 0.22);
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, opts.cloud ?? 'rgba(160,150,138,0.10)');
+    grd.addColorStop(1, 'rgba(160,150,138,0)');
+    g.fillStyle = grd;
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  // Veins: wandering strokes, a few bold ones and many hairlines.
+  const veinColour = opts.vein ?? 'rgba(128,122,116,';
+  const draw = (count: number, width: [number, number], alpha: [number, number], blur: number) => {
+    for (let i = 0; i < count; i++) {
+      let x = r() * size, y = r() * size;
+      let a = r() * Math.PI * 2;
+      const steps = 40 + Math.floor(r() * 80);
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < steps; k++) {
+        a += (r() - 0.5) * 0.7;
+        x += Math.cos(a) * size * 0.012;
+        y += Math.sin(a) * size * 0.012;
+        g.lineTo(x, y);
+      }
+      g.lineWidth = width[0] + r() * (width[1] - width[0]);
+      g.strokeStyle = `${veinColour}${(alpha[0] + r() * (alpha[1] - alpha[0])).toFixed(3)})`;
+      g.shadowColor = `${veinColour}0.5)`;
+      g.shadowBlur = blur;
+      g.stroke();
+    }
+  };
+  draw(5, [2, 4], [0.14, 0.26], 12);
+  draw(36, [0.5, 1.3], [0.06, 0.16], 3);
+  const map = scope.track(new THREE.CanvasTexture(c));
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
+}
+
+/**
  * Animated flame: two crossed additive quads with a procedural flicker shader, plus a warm point light.
  * Cheap enough for a dozen torches.
  */
@@ -237,11 +289,15 @@ const HAIR = [0x141010, 0x2a1c14, 0x3a2a1e, 0x5a4a3a, 0x8a8078, 0x1a1412];
  */
 export function makeSitter(scope: AssetScope, r: () => number, opts: { seatHeight?: number } = {}): Sitter {
   const seat = opts.seatHeight ?? 4.6;
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+  const clothCol = pick(CLOTHES);
   const mats = {
-    cloth: scope.track(new THREE.MeshStandardMaterial({ color: CLOTHES[Math.floor(r() * CLOTHES.length)], roughness: 0.92 })),
-    trousers: scope.track(new THREE.MeshStandardMaterial({ color: CLOTHES[Math.floor(r() * CLOTHES.length)], roughness: 0.9 })),
-    skin: scope.track(new THREE.MeshStandardMaterial({ color: SKIN[Math.floor(r() * SKIN.length)], roughness: 0.7 })),
-    hair: scope.track(new THREE.MeshStandardMaterial({ color: HAIR[Math.floor(r() * HAIR.length)], roughness: 0.85 })),
+    cloth: scope.track(new THREE.MeshPhysicalMaterial({ color: clothCol, roughness: 0.82, sheen: 0.6, sheenRoughness: 0.7, sheenColor: new THREE.Color(clothCol).offsetHSL(0, 0, 0.18) })),
+    shirt: scope.track(new THREE.MeshStandardMaterial({ color: pick([0xf2eee6, 0xdfe6ee, 0xe8dcc8, 0x9fb4c8, 0xc8a8a0]), roughness: 0.8 })),
+    trousers: scope.track(new THREE.MeshPhysicalMaterial({ color: pick(CLOTHES), roughness: 0.86, sheen: 0.4, sheenRoughness: 0.8 })),
+    skin: scope.track(new THREE.MeshPhysicalMaterial({ color: pick(SKIN), roughness: 0.55, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffc8a8) })),
+    hair: scope.track(new THREE.MeshStandardMaterial({ color: pick(HAIR), roughness: 0.6 })),
+    shoe: scope.track(new THREE.MeshStandardMaterial({ color: 0x18130f, roughness: 0.35, metalness: 0.1 })),
   };
   const root = new THREE.Group();
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => {
@@ -251,61 +307,117 @@ export function makeSitter(scope: AssetScope, r: () => number, opts: { seatHeigh
     return o;
   };
   const sw = 0.9 + r() * 0.2; // build
-  // Legs: thighs forward along +Z, shins down to the floor.
+  const longHair = r() < 0.4;
+  // Pelvis on the seat, then legs: thighs forward along +Z, shins down to the floor.
+  const pelvis = mesh(new THREE.CapsuleGeometry(1.25 * sw, 1.4, 6, 14), mats.trousers);
+  pelvis.rotation.z = Math.PI / 2;
+  pelvis.scale.set(1, 1, 0.85);
+  pelvis.position.set(0, seat + 0.75, 0.2);
+  root.add(pelvis);
   for (const sx of [-1, 1]) {
-    const thigh = mesh(new THREE.CapsuleGeometry(0.75 * sw, 3.6, 4, 10), mats.trousers);
+    const thigh = mesh(new THREE.CapsuleGeometry(0.78 * sw, 3.4, 6, 12), mats.trousers);
     thigh.rotation.x = Math.PI / 2;
-    thigh.position.set(sx * 0.95 * sw, seat + 0.7, 2.0);
-    const shin = mesh(new THREE.CapsuleGeometry(0.6 * sw, seat - 0.6, 4, 10), mats.trousers);
-    shin.position.set(sx * 0.95 * sw, seat / 2, 4.1);
-    const shoe = mesh(new THREE.BoxGeometry(1.0, 0.6, 2.2), mats.hair);
-    shoe.position.set(sx * 0.95 * sw, 0.3, 4.6);
-    root.add(thigh, shin, shoe);
+    thigh.position.set(sx * 0.95 * sw, seat + 0.7, 2.1);
+    const knee = mesh(new THREE.SphereGeometry(0.66 * sw, 12, 10), mats.trousers);
+    knee.position.set(sx * 0.95 * sw, seat + 0.55, 4.1);
+    const shin = mesh(new THREE.CapsuleGeometry(0.58 * sw, seat - 0.9, 6, 12), mats.trousers);
+    shin.position.set(sx * 0.95 * sw, seat / 2 + 0.1, 4.2);
+    const shoe = mesh(new RoundedShoe(), mats.shoe);
+    shoe.position.set(sx * 0.95 * sw, 0.3, 4.75);
+    root.add(thigh, knee, shin, shoe);
   }
   // Torso, slightly leaning forward over the table.
   const torso = new THREE.Group();
   torso.position.set(0, seat + 0.7, 0);
   torso.rotation.x = 0.18 + r() * 0.12;
-  const chest = mesh(new THREE.CapsuleGeometry(1.55 * sw, 3.2, 6, 14), mats.cloth);
-  chest.scale.set(1, 1, 0.72);
+  const chest = mesh(new THREE.CapsuleGeometry(1.5 * sw, 3.0, 8, 18), mats.cloth);
+  chest.scale.set(1.05, 1, 0.7);
   chest.position.y = 2.9;
   torso.add(chest);
-  const neck = mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.9, 10), mats.skin);
+  // Shoulders rounded off so arms join the body.
+  for (const sx of [-1, 1]) {
+    const sh = mesh(new THREE.SphereGeometry(0.72 * sw, 14, 10), mats.cloth);
+    sh.position.set(sx * 1.6 * sw, 4.55, 0);
+    torso.add(sh);
+  }
+  // Open collar showing the shirt.
+  const collar = mesh(new THREE.TorusGeometry(0.62, 0.2, 8, 20), mats.shirt);
+  collar.rotation.x = Math.PI / 2 - 0.25;
+  collar.position.set(0, 5.15, 0.1);
+  torso.add(collar);
+  const neck = mesh(new THREE.CylinderGeometry(0.4, 0.48, 0.9, 12), mats.skin);
   neck.position.y = 5.6;
   torso.add(neck);
   const head = new THREE.Group();
   head.position.y = 6.5;
-  const skull = mesh(new THREE.SphereGeometry(1.05, 20, 14), mats.skin);
-  skull.scale.set(0.9, 1.08, 1);
+  const skull = mesh(new THREE.SphereGeometry(1.0, 24, 18), mats.skin);
+  skull.scale.set(0.88, 1.1, 0.98);
   head.add(skull);
-  const hair = mesh(new THREE.SphereGeometry(1.1, 20, 12, 0, Math.PI * 2, 0, Math.PI * (0.5 + r() * 0.12)), mats.hair);
-  hair.position.set(0, 0.12, -0.08);
-  hair.scale.set(0.95, 1.08, 1.02);
+  const jaw = mesh(new THREE.SphereGeometry(0.72, 16, 12), mats.skin);
+  jaw.scale.set(0.95, 0.7, 0.9);
+  jaw.position.set(0, -0.5, 0.18);
+  head.add(jaw);
+  const nose = mesh(new THREE.ConeGeometry(0.16, 0.42, 8), mats.skin);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, -0.05, 0.98);
+  head.add(nose);
+  for (const sx of [-1, 1]) {
+    const ear = mesh(new THREE.SphereGeometry(0.2, 10, 8), mats.skin);
+    ear.scale.set(0.5, 1, 0.7);
+    ear.position.set(sx * 0.88, 0, 0);
+    head.add(ear);
+  }
+  // Hair: short crop, side part or long; some wear a bun.
+  const hair = mesh(new THREE.SphereGeometry(1.05, 24, 14, 0, Math.PI * 2, 0, Math.PI * (0.48 + r() * 0.1)), mats.hair);
+  hair.position.set(0, 0.14, -0.1);
+  hair.scale.set(0.95, 1.1, 1.04);
   head.add(hair);
+  if (longHair) {
+    const back = mesh(new THREE.CapsuleGeometry(0.85, 1.6, 6, 14), mats.hair);
+    back.scale.set(1.05, 1, 0.55);
+    back.position.set(0, -0.8, -0.55);
+    head.add(back);
+  } else if (r() < 0.25) {
+    const bun = mesh(new THREE.SphereGeometry(0.45, 14, 10), mats.hair);
+    bun.position.set(0, 0.7, -0.85);
+    head.add(bun);
+  }
   torso.add(head);
   // Arms reaching to the table; the right arm is posable (moves pieces, lifts a cup).
   const arms: THREE.Group[] = [];
   for (const sx of [-1, 1]) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(sx * 1.85 * sw, 4.6, 0);
+    shoulder.position.set(sx * 1.8 * sw, 4.55, 0);
     shoulder.rotation.x = -0.75;
     shoulder.rotation.z = sx * 0.12;
-    const upper = mesh(new THREE.CapsuleGeometry(0.48, 2.6, 4, 10), mats.cloth);
-    upper.position.y = -1.6;
+    const upper = mesh(new THREE.CapsuleGeometry(0.5, 2.5, 6, 12), mats.cloth);
+    upper.position.y = -1.55;
     const elbow = new THREE.Group();
-    elbow.position.y = -3.1;
+    elbow.position.y = -3.05;
     elbow.rotation.x = -0.9;
-    const fore = mesh(new THREE.CapsuleGeometry(0.42, 2.4, 4, 10), mats.cloth);
-    fore.position.y = -1.4;
-    const hand = mesh(new THREE.SphereGeometry(0.45, 10, 8), mats.skin);
-    hand.position.y = -2.9;
-    elbow.add(fore, hand);
+    const fore = mesh(new THREE.CapsuleGeometry(0.43, 2.2, 6, 12), mats.cloth);
+    fore.position.y = -1.3;
+    const cuff = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.25, 12), mats.shirt);
+    cuff.position.y = -2.55;
+    const hand = mesh(new THREE.CapsuleGeometry(0.34, 0.55, 6, 10), mats.skin);
+    hand.scale.set(1, 1, 0.6);
+    hand.position.y = -3.0;
+    elbow.add(fore, cuff, hand);
     shoulder.add(upper, elbow);
     torso.add(shoulder);
     arms.push(shoulder);
   }
   root.add(torso);
   return { root, head, arm: arms[1], torso, baseY: torso.position.y, phase: r() * 100 };
+}
+
+/** A rounded leather shoe, toe towards +Z. */
+class RoundedShoe extends THREE.CapsuleGeometry {
+  constructor() {
+    super(0.48, 1.3, 6, 12);
+    this.rotateX(Math.PI / 2);
+    this.scale(1.05, 0.62, 1);
+  }
 }
 
 /** Idle motion: breathing, glances, an occasional reach. */

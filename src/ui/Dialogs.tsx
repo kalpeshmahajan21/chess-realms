@@ -99,26 +99,21 @@ export function ConfirmDialog() {
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-title"
-            className="glass-strong relative rounded-[22px] w-full max-w-[300px] overflow-hidden text-center"
+            className="glass-strong relative rounded-[24px] w-full max-w-[340px] overflow-hidden text-center"
             initial={{ scale: 1.08, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.96, opacity: 0 }}
             transition={spring}
           >
-            <div className="px-5 pt-5 pb-4">
-              <h3 id="confirm-title" className="t-headline">{req.title}</h3>
-              <p className="t-footnote c-2 mt-1.5">{req.message}</p>
+            <div className="px-6 pt-6 pb-4">
+              <h3 id="confirm-title" className="t-title2">{req.title}</h3>
+              <p className="t-subhead c-2 mt-2">{req.message}</p>
             </div>
-            <div className="grid grid-cols-2" style={{ borderTop: 'var(--hairline)' }}>
-              <button className="h-12 t-body hover:bg-white/5" style={{ color: 'var(--accent)', borderRight: 'var(--hairline)' }} onClick={() => { tap(); game.resolveConfirm(false); }}>
+            <div className="grid grid-cols-2 gap-2 px-4 pb-4">
+              <button className="btn btn-secondary" onClick={() => { tap(); game.resolveConfirm(false); }}>
                 {req.cancelLabel ?? 'Cancel'}
               </button>
-              <button
-                autoFocus
-                className="h-12 t-body font-semibold hover:bg-white/5"
-                style={{ color: req.destructive ? 'var(--red)' : 'var(--accent)' }}
-                onClick={() => { tap(); game.resolveConfirm(true); }}
-              >
+              <button autoFocus className={`btn ${req.destructive ? 'btn-danger' : 'btn-primary'}`} onClick={() => { tap(); game.resolveConfirm(true); }}>
                 {req.confirmLabel}
               </button>
             </div>

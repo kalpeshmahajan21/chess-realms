@@ -203,7 +203,7 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
   const roofMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, roofTiles, 1.4), color: 0x6c6e72, roughness: 0.8 }));
   const plasterMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, plaster, 0.8), color: 0xeee6d6 }));
   const stoneMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, stoneWall, 0.8), color: 0x9a968c }));
-  const grassMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, grass, 0.6), color: 0x8aa070 }));
+  const grassMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, grass, 0.9), color: 0x6a9446 }));
   const gravelMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, gravel, 1.6), color: 0xe4e0d6 }));
   const rake = assets.track(rakeNormal());
   rake.repeat.set(1, 6);
@@ -248,6 +248,94 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
   const ground = new THREE.Mesh(assets.track(worldUV(new THREE.ShapeGeometry(lawnShape, 2).rotateX(-Math.PI / 2).translate(0, GROUND, 0))), grassMat);
   ground.receiveShadow = true;
   group.add(ground);
+  // Moss tone varies in drifts (damp hollows darker, sunny patches yellower) instead of one repeated tile.
+  grassMat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMossW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMossW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMossW;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float m1 = sin(vMossW.x * 0.045 + sin(vMossW.y * 0.031) * 2.0) * sin(vMossW.y * 0.052 + 0.6);
+        float m2 = sin(vMossW.x * 0.17 - vMossW.y * 0.11) * sin(vMossW.y * 0.13 + vMossW.x * 0.07);
+        diffuseColor.rgb *= vec3(0.94 + m1 * 0.1 + m2 * 0.05, 0.96 + m1 * 0.07 + m2 * 0.04, 0.9 + m1 * 0.04);`);
+  };
+
+  // Grass tufts: thousands of real blades swaying in the breeze, kept off the pond, the gravel and the paths.
+  const windU = { value: 0 };
+  {
+    const TUFTS = Math.round((ctx.qualityName === 'low' ? 2500 : ctx.qualityName === 'medium' ? 7000 : 14000) * ctx.quality.particles + 800);
+    const blades: THREE.BufferGeometry[] = [];
+    const br = rng(77);
+    for (let b = 0; b < 14; b++) {
+      const h = 0.45 + br() * 0.6;
+      const w = 0.09 + br() * 0.05;
+      const a = br() * Math.PI * 2;
+      const lean = 0.15 + br() * 0.35;
+      const ox = (br() - 0.5) * 1.6;
+      const oz = (br() - 0.5) * 1.6;
+      const g = new THREE.BufferGeometry();
+      const P = [-w / 2, 0, 0, w / 2, 0, 0, w * 0.3, h * 0.55, lean * 0.4, -w * 0.3, h * 0.55, lean * 0.4, 0, h, lean];
+      const pos: number[] = [];
+      const col: number[] = [];
+      for (const i of [0, 1, 2, 0, 2, 3, 3, 2, 4]) {
+        pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+        const t = P[i * 3 + 1] / h;
+        col.push(0.1 + t * 0.2, 0.2 + t * 0.3, 0.05 + t * 0.06);
+      }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.rotateY(a);
+      g.translate(ox, 0, oz);
+      blades.push(g);
+    }
+    const tuftGeo = assets.track(mergeGeometries(blades)!);
+    blades.forEach(g => g.dispose());
+    tuftGeo.computeVertexNormals();
+    const tuftMat = assets.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+    tuftMat.onBeforeCompile = sh => {
+      sh.uniforms.uWind = windU;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWind;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sway = sin(uWind * 1.7 + wp.x * 0.09 + wp.z * 0.05) * 0.5 + sin(uWind * 2.9 + wp.z * 0.13) * 0.2;
+          transformed.x += sway * position.y * position.y * 0.3;
+          transformed.z += sway * position.y * position.y * 0.15;`);
+    };
+    const inPond = (x: number, z: number) => {
+      let inside = false;
+      for (let i = 0, j = pondPts.length - 1; i < pondPts.length; j = i++) {
+        const a = pondPts[i], b = pondPts[j];
+        if ((a.y > z) !== (b.y > z) && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+      }
+      return inside;
+    };
+    const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, TUFTS);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    let n = 0;
+    for (let tries = 0; n < TUFTS && tries < TUFTS * 6; tries++) {
+      // Denser near the veranda, thinning toward the wall.
+      const rad = 14 + Math.pow(br(), 1.6) * (WALL - 14);
+      const ang = br() * Math.PI * 2;
+      const x = Math.cos(ang) * rad;
+      const z = Math.sin(ang) * rad;
+      if (x > 30 && x < 188 && z > -78 && z < 98) continue; // gravel garden
+      if (inPond(x, z) || inPond(x * 0.94 + PC.x * 0.06, z * 0.94 + PC.y * 0.06)) continue; // pond + its stone edge
+      if (Math.abs(x) < 4 && z > 20 && z < 140) continue; // stepping path to the gate
+      q.setFromAxisAngle(v.set(0, 1, 0), br() * Math.PI * 2);
+      const k = 0.8 + br() * 0.9;
+      sc.set(k, k * (0.8 + br() * 0.5), k);
+      m.compose(v.set(x, GROUND, z), q, sc);
+      tufts.setMatrixAt(n++, m);
+    }
+    tufts.count = n;
+    tufts.receiveShadow = true;
+    group.add(tufts);
+  }
   // Edge stones around the pond.
   const edgeStones = pondPts.map((p, i) => ({ p: new THREE.Vector3(p.x, GROUND - 0.4, p.y), ry: i * 1.7, s: new THREE.Vector3(2.2 + r() * 2, 1.2 + r() * 1, 2 + r() * 1.6) }));
   group.add(instances(assets.track(new THREE.DodecahedronGeometry(1, 1)), stoneMat, edgeStones));
@@ -337,24 +425,44 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
   darkParts.push(box(92, 0.6, 74, 0, DECK + TH.h - 0.2, -40));
 
   // Low lacquered table (chabudai) for the board.
-  const tableTop = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.4, 0.8, 13.4, 3, 0.25)), blackLacquer);
+  // Keyaki (zelkova) wood under a deep red-brown urushi lacquer.
+  const urushi = assets.track(new THREE.MeshPhysicalMaterial({ ...tiled(assets, cedar, 0.5), color: 0x6a2c1a, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.18 }));
+  const tableTop = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.4, 0.8, 13.4, 4, 0.3)), urushi);
+  const apron = new THREE.Mesh(assets.track(new RoundedBoxGeometry(12.2, 0.9, 12.2, 2, 0.1)), urushi);
+  apron.position.y = -0.33 - 1.1;
+  group.add(apron);
   tableTop.position.y = -0.33 - 0.4;
-  const legGeo = assets.track(new THREE.BoxGeometry(1, -1.13 - DECK, 1));
+  const legGeo = assets.track(new RoundedBoxGeometry(1.1, -1.13 - DECK, 1.1, 2, 0.18));
   group.add(tableTop);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const leg = new THREE.Mesh(legGeo, blackLacquer);
+    const leg = new THREE.Mesh(legGeo, urushi);
     leg.position.set(sx * 5.6, (DECK - 1.13) / 2, sz * 5.6);
     leg.castShadow = true;
     group.add(leg);
   }
   tableTop.castShadow = tableTop.receiveShadow = true;
   // Zabuton cushions for the two players.
-  const cushionMat = assets.track(new THREE.MeshStandardMaterial({ color: 0x3a2a5a, roughness: 0.95 }));
+  // Silk zabuton in deep indigo with a soft sheen, plumped in the middle, with a tassel tuft at the centre.
+  const cushionMat = assets.track(new THREE.MeshPhysicalMaterial({ color: 0x1a2340, roughness: 0.85, sheen: 0.5, sheenColor: new THREE.Color(0x3c4c78), sheenRoughness: 0.6 }));
+  const tuftMat2 = assets.track(new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.6 }));
+  const cushionGeo = assets.track(new RoundedBoxGeometry(7.2, 1.6, 7.2, 5, 0.7));
+  {
+    const pos = cushionGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const puff = Math.cos((x / 3.6) * Math.PI * 0.5) * Math.cos((z / 3.6) * Math.PI * 0.5);
+      pos.setY(i, y * (0.75 + 0.45 * Math.max(0, puff)));
+    }
+    cushionGeo.computeVertexNormals();
+  }
   for (const z of [11, -11]) {
-    const c = new THREE.Mesh(assets.track(new RoundedBoxGeometry(7, 1.2, 7, 3, 0.5)), cushionMat);
-    c.position.set(0, DECK + 0.6, z);
+    const c = new THREE.Mesh(cushionGeo, cushionMat);
+    c.position.set(0, DECK + 0.7, z);
     c.castShadow = c.receiveShadow = true;
     group.add(c);
+    const t = new THREE.Mesh(assets.track(new THREE.SphereGeometry(0.35, 12, 8)), tuftMat2);
+    t.position.set(0, DECK + 1.55, z);
+    group.add(t);
   }
 
   // ------------------------------------------------------------------ torii in the pond
@@ -641,6 +749,8 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
     far: 3200,
     seatPolar: 1.06,
     menuPolar: 1.3,
+    maxZoom: 4.2,
+    maxPolar: 1.45,
     update(dt, time) {
       koiState.forEach((k, i) => {
         k.a += k.sp * dt;
@@ -653,6 +763,7 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
       });
       koi.instanceMatrix.needsUpdate = true;
       petals.update(dt, time);
+      windU.value = time;
       lights.forEach((l, i) => (l.intensity = 25 + Math.sin(time * 7 + i) * 2));
     },
     dispose() {

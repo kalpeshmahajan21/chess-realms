@@ -21,6 +21,24 @@ export const PIECE_MATERIALS_LIST: MaterialOption[] = [
   { id: 'jade', name: 'Jade', description: 'Imperial green nephrite', swatch: '#3b9a72', swatchEdge: '#1d5a40' },
 ];
 
+/**
+ * The opponent's set is picked for you: the clearest contrast to your own (light ↔ dark, gold ↔ ruby, …),
+ * so the two armies never blend together on the board.
+ */
+export const CONTRAST_MATERIAL: Record<PieceMaterialType, PieceMaterialType> = {
+  marble: 'obsidian',
+  obsidian: 'marble',
+  silver: 'obsidian',
+  gold: 'ruby',
+  ruby: 'gold',
+  diamond: 'gold',
+  jade: 'ruby',
+};
+
+export function contrastFor(m: string): PieceMaterialType {
+  return CONTRAST_MATERIAL[m as PieceMaterialType] ?? 'obsidian';
+}
+
 let marbleTex: THREE.Texture | null = null;
 let brushedTex: THREE.Texture | null = null;
 

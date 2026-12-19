@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { game } from './game/GameController.ts';
 import { useStore } from './game/store.ts';
 import { STORAGE_KEYS } from './config/gameConfig.ts';
+import { registerBackButton } from './utils/native.ts';
 import { useControls } from './input/useControls.ts';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { MainMenu } from './ui/MainMenu.tsx';
@@ -10,6 +11,7 @@ import { Hud } from './ui/Hud.tsx';
 import { GameOver } from './ui/GameOver.tsx';
 import { SettingsSheet } from './ui/SettingsSheet.tsx';
 import { HowToPlay } from './ui/HowToPlay.tsx';
+import { RotateHint } from './ui/RotateHint.tsx';
 import { ArenaLoading, ConfirmDialog, NameSheet, PauseMenu, PromotionPicker, Toasts } from './ui/Dialogs.tsx';
 
 /** Mounts the WebGL scene once for the lifetime of the app (it is lazy-loaded to keep first paint fast). */
@@ -95,21 +97,37 @@ export default function App() {
 
   const anyModal = settingsOpen || helpOpen || nameOpen || paused || blocking;
 
+  const onEscape = () => {
+    if (game.state.confirm) return game.resolveConfirm(false);
+    if (game.state.promotion) return game.choosePromotion(null);
+    if (settingsOpen) return setSettingsOpen(false);
+    if (helpOpen) return setHelpOpen(false);
+    if (nameOpen && !firstRun) return setNameOpen(false);
+    if (game.state.replay.active) return game.closeReplay();
+    if (game.state.selected !== null) return game.clearSelection();
+    if (screen === 'playing') game.setPaused(!paused);
+  };
+
+  // Android back button: same as Escape; from the bare menu it leaves the app.
+  const onBack = useRef<() => boolean>(() => false);
+  onBack.current = () => {
+    const picker = document.querySelector<HTMLButtonElement>('[data-back]');
+    if (screen === 'menu' && !settingsOpen && !helpOpen && !nameOpen && !blocking) {
+      if (!picker) return false;
+      picker.click();
+      return true;
+    }
+    onEscape();
+    return true;
+  };
+  useEffect(() => void registerBackButton(() => onBack.current()), []);
+
   useControls({
     enabled: screen === 'playing' && !anyModal,
     onPause: () => {
       if (screen === 'playing' && !game.state.replay.active) game.setPaused(!paused);
     },
-    onEscape: () => {
-      if (game.state.confirm) return game.resolveConfirm(false);
-      if (game.state.promotion) return game.choosePromotion(null);
-      if (settingsOpen) return setSettingsOpen(false);
-      if (helpOpen) return setHelpOpen(false);
-      if (nameOpen && !firstRun) return setNameOpen(false);
-      if (game.state.replay.active) return game.closeReplay();
-      if (game.state.selected !== null) return game.clearSelection();
-      if (screen === 'playing') game.setPaused(!paused);
-    },
+    onEscape,
   });
 
   return (
@@ -137,6 +155,7 @@ export default function App() {
         <ConfirmDialog />
         <ArenaLoading />
         <Toasts />
+        <RotateHint active={screen === 'playing'} />
       </ErrorBoundary>
     </MotionConfig>
   );

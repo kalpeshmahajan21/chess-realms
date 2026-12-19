@@ -142,7 +142,8 @@ export const ARENA_THEMES: ArenaTheme[] = [
     tagline: 'Rooftop helipad above the city',
     thumb: realThumb('usa'),
     accent: '#7aa7ff',
-    board: { style: 'slate', light: '#b9c0c9', dark: '#262c36', frame: '#15191f', frameStyle: 'slate', trim: 0x8c96a3, trimMetal: true, label: '#c8d3e0', roughness: 0.3, clearcoat: 0.4, scan: { light: 'marble_01', dark: 'marble_01', darkTint: '#26262c', darkFilter: 'contrast(1.4)', frame: 'european_walnut_veneer_04', frameColor: 0x2c1a10 } },
+    // Art-deco penthouse board: champagne maple and smoked walnut in a brass-trimmed ebony frame (warm against the blue city).
+    board: { style: 'slate', light: '#e6d2a8', dark: '#3b2618', frame: '#120c08', frameStyle: 'slate', trim: 0xd1a95c, trimMetal: true, label: '#e9cf98', roughness: 0.34, clearcoat: 0.35, scan: { light: 'ash_veneer', dark: 'black_walnut_veneer_01', lightTint: '#f1dcb0', darkTint: '#4a2c1a', darkFilter: 'contrast(1.15) saturate(1.1)', frame: 'european_walnut_veneer_04', frameColor: 0x140c07 } },
     light: {
       sunColor: 0xbcd0ff, sunIntensity: 1.7, sunDir: [6, 12, -4], skyColor: 0x5a78c8, groundColor: 0x10131c, hemiIntensity: 0.55,
       exposure: 1.05, fogColor: 0x0a1020, fogDensity: 0.016,
@@ -157,7 +158,7 @@ export const ARENA_THEMES: ArenaTheme[] = [
     tagline: 'Temple of the pyramids at sunset',
     thumb: realThumb('egypt'),
     accent: '#f2b84b',
-    board: { style: 'stone', light: '#e6cc96', dark: '#1f3c78', lightVein: '#c9a96a', darkVein: '#13285a', frame: '#b98a4a', frameStyle: 'stone', trim: 0xd8aa3e, trimMetal: true, label: '#4a2a10', roughness: 0.55, clearcoat: 0.35, scan: { light: 'marble_01', dark: 'marble_01', darkTint: '#1f2d5c', darkFilter: 'contrast(1.4)', frame: 'european_walnut_veneer_04', frameColor: 0x5a3018 } },
+    board: { style: 'stone', light: '#e6cc96', dark: '#1f3c78', lightVein: '#c9a96a', darkVein: '#13285a', frame: '#b98a4a', frameStyle: 'stone', trim: 0xd8aa3e, trimMetal: true, label: '#4a2a10', roughness: 0.62, clearcoat: 0.08, scan: { light: 'marble_01', dark: 'marble_01', darkTint: '#1f2d5c', darkFilter: 'contrast(1.4)', frame: 'european_walnut_veneer_04', frameColor: 0x5a3018 } },
     light: {
       sunColor: 0xffcf8a, sunIntensity: 2.3, sunDir: [-10, 8, 4], skyColor: 0xf0d2b0, groundColor: 0x5a3a20, hemiIntensity: 0.45,
       exposure: 0.8, fogColor: 0xb8844e, fogDensity: 0.016,

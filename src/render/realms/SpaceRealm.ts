@@ -322,6 +322,8 @@ export async function createSpace(ctx: RealmContext): Promise<Realm> {
     far: 2000,
     seatPolar: 1.0,
     menuPolar: 1.22,
+    maxZoom: 4.5,
+    maxPolar: 1.5,
     update(dt) {
       time += dt;
       earth.rotation.y += dt * 0.006;

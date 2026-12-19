@@ -35,6 +35,9 @@ export class CameraRig {
   private usableHeight = 1;
   /** Arena-specific seat angle (photo arenas sit lower so the horizon is in frame). */
   preferredPolar = 0.92;
+  /** Furthest pull-back (× framing distance) and lowest tilt the player may orbit to; set per arena. */
+  maxZoom = 1.7;
+  maxPolar = 1.32;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.1, 220);
@@ -59,8 +62,10 @@ export class CameraRig {
 
   resize(aspect: number, viewportHeight = 900) {
     this.aspect = aspect;
-    // Short landscape phones: HUD bars take ~150px, so frame the board in what is left.
-    this.usableHeight = viewportHeight < 600 ? Math.max(0.55, (viewportHeight - 150) / viewportHeight) : 1;
+    // Phones held sideways put the HUD at the sides (see .hud-dock in index.css), so the board may use
+    // nearly the whole height; other short screens keep bars above and below it.
+    const sideHud = viewportHeight <= 520 && viewportHeight * aspect >= 600;
+    this.usableHeight = sideHud ? 0.94 : viewportHeight < 600 ? Math.max(0.55, (viewportHeight - 150) / viewportHeight) : 1;
     this.camera.aspect = aspect;
     // Slightly wider lens in portrait so the board isn't tiny.
     this.baseFov = aspect < 0.8 ? 46 : aspect < 1.2 ? 42 : 38;
@@ -179,14 +184,14 @@ export class CameraRig {
     const k = (Math.PI / Math.max(320, viewportHeight)) * 1.15 * this.sensitivity;
     this.orbitSpeed = 0;
     this.desired.azimuth -= dxPixels * k;
-    this.desired.polar = THREE.MathUtils.clamp(this.desired.polar - dyPixels * k, 0.0001, 1.32);
+    this.desired.polar = THREE.MathUtils.clamp(this.desired.polar - dyPixels * k, 0.0001, this.maxPolar);
     this.lambda = 10;
     this.userActive = 0;
   }
 
   zoomBy(factor: number) {
     const fit = this.fitDistance(this.desired.polar);
-    this.desired.distance = THREE.MathUtils.clamp(this.desired.distance * factor, fit * 0.55, fit * 1.7);
+    this.desired.distance = THREE.MathUtils.clamp(this.desired.distance * factor, fit * 0.55, fit * this.maxZoom);
     this.lambda = 8;
     this.userActive = 0;
   }

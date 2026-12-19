@@ -437,6 +437,8 @@ export async function createPalace(ctx: RealmContext): Promise<Realm> {
     far: 3000,
     seatPolar: 1.08,
     menuPolar: 1.32,
+    maxZoom: 4.2,
+    maxPolar: 1.45,
     update(dt, time) {
       birdPhase.forEach((b, i) => {
         b.a += b.sp * dt;

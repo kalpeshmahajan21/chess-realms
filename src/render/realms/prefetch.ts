@@ -73,6 +73,9 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
     'tex/ash_veneer/nor.jpg',
     'tex/black_walnut_veneer_01/diff.jpg',
     'tex/black_walnut_veneer_01/nor.jpg',
+    'tex/european_walnut_veneer_04/diff.jpg',
+    'tex/european_walnut_veneer_04/nor.jpg',
+    'tex/european_walnut_veneer_04/rough.jpg',
   ],
   shadow_dungeon: [
     'space/earth_clouds_2k.jpg',
@@ -98,6 +101,9 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
     'tex/bamboo_wall/rough.jpg',
     'tex/black_walnut_veneer_01/diff.jpg',
     'tex/black_walnut_veneer_01/nor.jpg',
+    'tex/european_walnut_veneer_04/diff.jpg',
+    'tex/european_walnut_veneer_04/nor.jpg',
+    'tex/european_walnut_veneer_04/rough.jpg',
     'tex/gravel_floor_03/diff.jpg',
     'tex/gravel_floor_03/nor.jpg',
     'tex/gravel_floor_03/rough.jpg',
@@ -126,18 +132,29 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
   usa: [
     'hdri/rooftop_night_1k.hdr',
     'models/exterior_aircon_unit.glb',
-    'models/security_light.glb',
+    'models/potted_plant_01.glb',
     'tex/anti_slip_concrete/diff.jpg',
     'tex/anti_slip_concrete/nor.jpg',
     'tex/anti_slip_concrete/rough.jpg',
+    'tex/ash_veneer/diff.jpg',
+    'tex/ash_veneer/nor.jpg',
+    'tex/black_walnut_veneer_01/diff.jpg',
+    'tex/black_walnut_veneer_01/nor.jpg',
     'tex/concrete_wall_008/diff.jpg',
     'tex/concrete_wall_008/nor.jpg',
     'tex/concrete_wall_008/rough.jpg',
+    'tex/european_walnut_veneer_04/diff.jpg',
+    'tex/european_walnut_veneer_04/nor.jpg',
+    'tex/european_walnut_veneer_04/rough.jpg',
     'tex/granite_tile/diff.jpg',
     'tex/granite_tile/nor.jpg',
     'tex/granite_tile/rough.jpg',
+    'tex/hinoki_planks/diff.jpg',
+    'tex/hinoki_planks/nor.jpg',
+    'tex/hinoki_planks/rough.jpg',
     'tex/marble_01/diff.jpg',
     'tex/marble_01/nor.jpg',
+    'tex/marble_01/rough.jpg',
     'tex/rectangular_facade_tiles/diff.jpg',
     'tex/rectangular_facade_tiles/nor.jpg',
     'tex/rectangular_facade_tiles/rough.jpg',
@@ -145,10 +162,18 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
   egypt: [
     'hdri/qwantani_sunset_puresky_1k.hdr',
     'models/brass_goblets.glb',
+    'models/brass_pot_01.glb',
     'models/brass_vase_02.glb',
+    'models/brass_vase_03.glb',
     'models/namaqualand_boulder_02.glb',
     'models/treasure_chest.glb',
     'photo/qwantani_sunset_puresky_4k.jpg',
+    'tex/european_walnut_veneer_04/diff.jpg',
+    'tex/european_walnut_veneer_04/nor.jpg',
+    'tex/european_walnut_veneer_04/rough.jpg',
+    'tex/marble_01/diff.jpg',
+    'tex/marble_01/nor.jpg',
+    'tex/marble_01/rough.jpg',
     'tex/old_sandstone_02/diff.jpg',
     'tex/old_sandstone_02/nor.jpg',
     'tex/old_sandstone_02/rough.jpg',
@@ -162,7 +187,6 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
   royal_kingdom: [
     'hdri/warm_restaurant_night_1k.hdr',
     'models/chess_set.glb',
-    'models/croissant.glb',
     'models/gallinera_chair.glb',
     'models/gallinera_table.glb',
     'models/jug_01.glb',
@@ -175,6 +199,9 @@ const ARENA_FILES: Record<ArenaId, string[]> = {
     'tex/dark_wood/diff.jpg',
     'tex/dark_wood/nor.jpg',
     'tex/dark_wood/rough.jpg',
+    'tex/european_walnut_veneer_04/diff.jpg',
+    'tex/european_walnut_veneer_04/nor.jpg',
+    'tex/european_walnut_veneer_04/rough.jpg',
     'tex/marble_01/diff.jpg',
     'tex/marble_01/nor.jpg',
     'tex/marble_01/rough.jpg',
@@ -277,4 +304,66 @@ async function pump() {
 /** Mark files the game itself loaded (no need to prefetch them again). */
 export function markLoaded(url: string) {
   done.add(url);
+}
+
+// ------------------------------------------------------------------ offline arenas
+
+const ARENA_CACHE = 'cr-arenas-v1'; // must match public/sw.js
+
+/** Every file an arena needs, as the URLs the game will request at the current quality. */
+export function arenaUrls(id: ArenaId): string[] {
+  return (ARENA_FILES[id] ?? []).map(f => ASSET_ROOT + assetPath(f));
+}
+
+/** True when the browser can keep arenas for offline play (service worker + Cache Storage). */
+export function offlineSupported(): boolean {
+  return typeof caches !== 'undefined' && 'serviceWorker' in navigator && !!navigator.serviceWorker.controller;
+}
+
+/** How many arenas are fully stored for offline play. */
+export async function offlineArenaCount(): Promise<number> {
+  if (typeof caches === 'undefined') return 0;
+  const cache = await caches.open(ARENA_CACHE);
+  let ready = 0;
+  for (const id of ALL_ARENAS) {
+    const urls = arenaUrls(id);
+    const hits = await Promise.all(urls.map(u => cache.match(u, { ignoreSearch: true, ignoreVary: true })));
+    if (hits.every(Boolean)) ready++;
+  }
+  return ready;
+}
+
+/**
+ * Download every arena into the offline cache (full quality), reporting progress. Files already stored are
+ * skipped, so it can resume after an interruption.
+ */
+export async function downloadAllArenas(onProgress: (done: number, total: number, bytes: number) => void): Promise<boolean> {
+  if (typeof caches === 'undefined') return false;
+  // Ask the browser not to evict the arenas under storage pressure.
+  try {
+    await navigator.storage?.persist?.();
+  } catch {
+    // Not granted: the cache still works, it is just evictable.
+  }
+  const cache = await caches.open(ARENA_CACHE);
+  const urls = [...new Set(ALL_ARENAS.flatMap(arenaUrls))];
+  let done = 0;
+  let bytes = 0;
+  let ok = true;
+  onProgress(0, urls.length, 0);
+  for (const url of urls) {
+    try {
+      if (!(await cache.match(url, { ignoreSearch: true, ignoreVary: true }))) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(String(res.status));
+        bytes += (await res.clone().arrayBuffer()).byteLength;
+        await cache.put(url, res);
+      }
+      markLoaded(url);
+    } catch {
+      ok = false;
+    }
+    onProgress(++done, urls.length, bytes);
+  }
+  return ok;
 }

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetScope, findSunDirection } from './assets.ts';
-import { box, Drifters, Flames, glowTexture, place, rng, SkyDome, tiled, worldUV } from './kit.ts';
+import { box, Drifters, Flames, glowTexture, place, rng, SkyDome, tiled, veinedMarble, worldUV } from './kit.ts';
 import type { Realm, RealmContext, RealmLighting } from './types.ts';
 
 /*
  * Pharaoh Sands — a temple court on the Giza plateau at sunset, built in 3D.
  * The board stands on a sandstone altar between rows of lotus columns carved with hieroglyphs; a pylon gate
- * with gilded obelisks behind; painted sarcophagi and wrapped mummies on stone biers; braziers burning;
+ * with gilded obelisks behind; brass offerings on alabaster tables; braziers burning;
  * the three pyramids glowing across the dunes.
  *
  * 1 unit = 10 cm. Board top y = 0, temple floor y = FLOOR, desert y ≈ SAND.
@@ -103,109 +103,20 @@ function hieroglyphCanvas(r: () => number, w = 512, h = 1024): HTMLCanvasElement
   return c;
 }
 
-/** Painted anthropoid coffin: gold body, lapis-striped nemes headdress, a face, a collar and inscription bands. */
-function coffinTexture(): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 1024;
-  const g = c.getContext('2d')!;
-  const gold = g.createLinearGradient(0, 0, 512, 0);
-  gold.addColorStop(0, '#8a5a12');
-  gold.addColorStop(0.5, '#e8b84a');
-  gold.addColorStop(1, '#8a5a12');
-  g.fillStyle = gold;
-  g.fillRect(0, 0, 512, 1024);
-  // u wraps around the lathe; the front of the coffin is u ≈ 0.25 (x = +, facing +Z after rotation).
-  // Headdress stripes (top 26%).
-  for (let y = 0; y < 270; y += 22) {
-    g.fillStyle = y % 44 ? '#1d3f8f' : '#d8a640';
-    g.fillRect(0, y, 512, 11);
-  }
-  // Face (front).
-  g.fillStyle = '#c48a3a';
-  g.beginPath();
-  g.ellipse(128, 200, 46, 64, 0, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#111';
-  for (const ex of [108, 148]) {
-    g.beginPath();
-    g.ellipse(ex, 188, 12, 5, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillRect(ex - 12, 186, 34, 2);
-  }
-  g.fillStyle = '#6a3a18';
-  g.fillRect(122, 236, 12, 6);
-  // Collar (wesekh): concentric bands across the chest.
-  const bands = ['#1d3f8f', '#c23a2a', '#e8b84a', '#2a8a6a', '#1d3f8f', '#e8b84a'];
-  bands.forEach((col, i) => {
-    g.fillStyle = col;
-    g.fillRect(0, 300 + i * 18, 512, 12);
-  });
-  // Crossed arms with crook and flail: gold bars on the front.
-  g.strokeStyle = '#1d3f8f';
-  g.lineWidth = 14;
-  g.beginPath();
-  g.moveTo(80, 440); g.lineTo(176, 520);
-  g.moveTo(176, 440); g.lineTo(80, 520);
-  g.stroke();
-  // Vertical inscription band down the front and horizontal bands.
-  g.fillStyle = '#f2e2b0';
-  g.fillRect(114, 560, 28, 440);
-  for (let y = 600; y < 1000; y += 90) g.fillRect(0, y, 512, 10);
-  g.fillStyle = '#1d3f8f';
-  for (let y = 570; y < 990; y += 26) g.fillRect(120, y, 16, 12);
-  // Wings of Isis along the sides.
-  g.fillStyle = '#2a8a6a';
-  for (let k = 0; k < 6; k++) g.fillRect(200, 560 + k * 24, 110, 10);
-  return c;
-}
-
-/** Linen bandage wrapping for the mummies. */
-function bandageCanvas(r: () => number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#b7a888';
-  g.fillRect(0, 0, 256, 512);
-  for (let i = -40; i < 80; i++) {
-    const y = i * 10;
-    const shade = 150 + Math.floor(r() * 60);
-    g.strokeStyle = `rgb(${shade + 20},${shade + 8},${shade - 22})`;
-    g.lineWidth = 6 + r() * 4;
-    g.beginPath();
-    g.moveTo(0, y);
-    g.lineTo(256, y + 60 + r() * 40);
-    g.stroke();
-    g.strokeStyle = 'rgba(60,45,30,0.35)';
-    g.lineWidth = 1.2;
-    g.stroke();
-  }
-  return c;
-}
-
-/** Human-shaped lathe profile (coffin / mummy), feet at y = 0, height h. */
-function bodyProfile(h: number, girth: number): THREE.Vector2[] {
-  const p: [number, number][] = [
-    [0, 0], [0.55, 0], [0.62, 0.04], [0.55, 0.1], [0.62, 0.28], [0.8, 0.5], [0.92, 0.66], [1.0, 0.72], [0.94, 0.76],
-    [0.62, 0.8], [0.66, 0.84], [0.72, 0.9], [0.66, 0.96], [0.4, 0.995], [0, 1],
-  ];
-  return p.map(([x, y]) => new THREE.Vector2(Math.max(x * girth, 0.001), y * h));
-}
-
 export async function createDesert(ctx: RealmContext): Promise<Realm> {
   const assets = new AssetScope();
   const group = new THREE.Group();
   group.name = 'Realm:egypt';
   const r = rng(3100);
 
-  const [env, sky, sand, blocks, oldStone, boulder, vase, goblets, chest] = await Promise.all([
+  const [env, sky, sand, blocks, oldStone, marble, boulder, vase, goblets, chest, vase3, pot] = await Promise.all([
     assets.hdr('hdri/qwantani_sunset_puresky_1k.hdr'),
     assets.texture('photo/qwantani_sunset_puresky_4k.jpg'),
     assets.pbr('sand_02'),
     assets.pbr('sandstone_blocks_08'),
     assets.pbr('old_sandstone_02'),
-    ...['namaqualand_boulder_02', 'brass_vase_02', 'brass_goblets', 'treasure_chest'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
+    assets.pbr('marble_01'),
+    ...['namaqualand_boulder_02', 'brass_vase_02', 'brass_goblets', 'treasure_chest', 'brass_vase_03', 'brass_pot_01'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
   ]);
 
   // Put the low sun behind-left of the pyramids from White's seat.
@@ -217,7 +128,29 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
 
   // ------------------------------------------------------------------ materials
   const sandMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, sand, 0.5), color: 0xf0c890 }));
-  const blockMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, blocks, 0.7), color: 0xe8c8a0 }));
+  // Wind ripples in the near sand and broad light/dark drifts further out, so the desert never reads as one
+  // repeated tile. Ripples fade with distance before they could shimmer.
+  sandMat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSandW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;\nfloat sandRip(vec2 p){ float w = sin(p.y * 0.011 + sin(p.x * 0.004) * 2.2); return p.x * 0.55 + p.y * 0.84 + w * 9.0; }')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float drift = sin(vSandW.x * 0.0031 + sin(vSandW.z * 0.0017) * 2.0) * sin(vSandW.z * 0.0026 + 0.7);
+        float sandPatch = sin(vSandW.x * 0.021 + vSandW.z * 0.013) * sin(vSandW.z * 0.017 - vSandW.x * 0.008);
+        diffuseColor.rgb *= 0.93 + drift * 0.08 + sandPatch * 0.035;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          float ripFade = 1.0 - smoothstep(40.0, 320.0, length(vViewPosition));
+          float ph = sandRip(vSandW.xz) * 2.1;
+          float d = cos(ph) * 0.75 + cos(ph * 2.0 + 1.3) * 0.18;
+          vec3 wn = vec3(0.55, 0.0, 0.84) * d * 0.32 * ripFade;
+          normal = normalize(normal + (viewMatrix * vec4(wn, 0.0)).xyz);
+          diffuseColor.rgb *= 1.0 - (0.5 - 0.5 * sin(ph)) * 0.09 * ripFade;
+        }`);
+  };
+  const blockMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, blocks, 0.7), color: 0xcdaa80 }));
   const stoneMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, oldStone, 0.8), color: 0xe6c79c }));
   const glyphCanvas = hieroglyphCanvas(r);
   const glyphTex = assets.track(new THREE.CanvasTexture(glyphCanvas));
@@ -225,8 +158,13 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
   glyphTex.anisotropy = 8;
   glyphTex.repeat.set(1, 0.5); // the canvas is twice as tall as wide
   const carvedMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, oldStone, 0.8), color: 0xe9cba0, bumpMap: glyphTex, bumpScale: 2.2 }));
-  const goldMat = assets.track(new THREE.MeshStandardMaterial({ color: 0xe0b04a, metalness: 1, roughness: 0.25 }));
+  const goldMat = assets.track(new THREE.MeshStandardMaterial({ color: 0xe8a23c, metalness: 1, roughness: 0.38 }));
   const bronzeMat = assets.track(new THREE.MeshStandardMaterial({ color: 0x6e4a24, metalness: 0.9, roughness: 0.45 }));
+  // Polished honey alabaster for the altar and offering tables (fine stone, not rough quarry rock).
+  const alabaster = veinedMarble(assets, { base: '#b98c5c', cloud: 'rgba(120,78,40,0.22)', vein: 'rgba(236,206,160,', seed: 11 });
+  alabaster.repeat.set(1 / 16, 1 / 16);
+  const altarMat = assets.track(new THREE.MeshPhysicalMaterial({ map: alabaster, normalMap: marble.normalMap, normalScale: new THREE.Vector2(0.05, 0.05), roughness: 0.5, specularIntensity: 0.6 }));
+  const altarParts: THREE.BufferGeometry[] = [];
 
   // ------------------------------------------------------------------ dunes
   {
@@ -319,16 +257,18 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
   }
 
   // Altar table for the board: carved block with a cavetto top.
-  stoneParts.push(box(12, -1.4 - FLOOR, 12, 0, (FLOOR - 1.4) / 2, 0));
+  altarParts.push(box(13, 1.1, 13, 0, FLOOR + 0.55, 0, 1));
   carvedParts.push(box(10.6, -2.6 - FLOOR, 10.6, 0, (FLOOR - 2.6) / 2, 0));
-  stoneParts.push(box(14.4, 1.07, 14.4, 0, -0.865, 0));
+  altarParts.push(box(14.4, 1.07, 14.4, 0, -0.865, 0, 1));
   goldParts.push(box(14.6, 0.3, 14.6, 0, -1.45, 0));
+  goldParts.push(box(11, 0.3, 11, 0, -2.45, 0));
 
-  // Biers with mummies and standing coffins.
+  // Offering tables either side of the aisle.
   const biers = [new THREE.Vector3(-20, FLOOR, -26), new THREE.Vector3(20, FLOOR, -26)];
   for (const b of biers) {
-    stoneParts.push(box(9, 5, 22, b.x, FLOOR + 2.5, b.z));
-    stoneParts.push(box(10, 0.8, 23, b.x, FLOOR + 5.4, b.z));
+    altarParts.push(box(9, 5, 22, b.x, FLOOR + 2.5, b.z, 1));
+    altarParts.push(box(10, 0.8, 23, b.x, FLOOR + 5.4, b.z, 1));
+    goldParts.push(box(10.2, 0.25, 23.2, b.x, FLOOR + 4.95, b.z));
   }
 
   // ------------------------------------------------------------------ merge architecture
@@ -353,37 +293,14 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
   // Carved surfaces: world UVs at a scale where one glyph column ≈ 60 cm.
   addMerged(carvedParts.map(g => worldUV(g.index ? g.toNonIndexed() : g, 0, 0, 0, 0.033)), carvedMat);
   addMerged(goldParts, goldMat);
+  addMerged(altarParts, altarMat);
 
-  // ------------------------------------------------------------------ coffins & mummies
-  const coffinTex = assets.track(new THREE.CanvasTexture(coffinTexture()));
-  coffinTex.colorSpace = THREE.SRGBColorSpace;
-  coffinTex.anisotropy = 8;
-  const coffinMat = assets.track(new THREE.MeshStandardMaterial({ map: coffinTex, metalness: 0.55, roughness: 0.38 }));
-  const coffinGeo = assets.track(new THREE.LatheGeometry(bodyProfile(19, 3.6), 40));
-  coffinGeo.scale(1, 1, 0.62);
-  const bandTex = assets.track(new THREE.CanvasTexture(bandageCanvas(r)));
-  bandTex.colorSpace = THREE.SRGBColorSpace;
-  bandTex.wrapS = bandTex.wrapT = THREE.RepeatWrapping;
-  bandTex.repeat.set(2, 2);
-  const mummyMat = assets.track(new THREE.MeshStandardMaterial({ map: bandTex, color: 0xa08c6c, roughness: 0.95, bumpMap: bandTex, bumpScale: 0.6 }));
-  const mummyGeo = assets.track(new THREE.LatheGeometry(bodyProfile(17, 2.7), 32));
-  mummyGeo.scale(1, 1, 0.7);
-  // Standing coffins against the columns, facing the board.
-  for (const [x, z] of [[-26, -60], [26, -60], [-26, 8], [26, 8]] as const) {
-    const m = new THREE.Mesh(coffinGeo, coffinMat);
-    m.position.set(x, FLOOR, z);
-    // The painted face is at lathe u = 0.25 (local +X); turn it toward the board.
-    m.rotation.y = Math.atan2(z, -x);
-    m.castShadow = m.receiveShadow = true;
-    group.add(m);
-  }
-  // Mummies lying on the biers.
-  for (const b of biers) {
-    const m = new THREE.Mesh(mummyGeo, mummyMat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(b.x, FLOOR + 5.8 + 1.9, b.z + 8.5);
-    m.castShadow = m.receiveShadow = true;
-    group.add(m);
+  // Offering tables: scanned brass, pottery and a chest rather than stand-in figures.
+  for (const [i, b] of biers.entries()) {
+    const top = FLOOR + 5.8;
+    place(group, i ? vase3 : vase, 5.5, b.x, top, b.z - 7, 0.4 + i);
+    place(group, pot, 4.2, b.x - 1.5, top, b.z + 1, 1.1 + i);
+    place(group, goblets, 1.6, b.x + 2, top, b.z + 6.5, 0.2 + i);
   }
 
   // ------------------------------------------------------------------ pyramids of Giza
@@ -441,9 +358,10 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
   palmParts.forEach(g => g.dispose());
   {
     const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 256;
+    c.width = 128;
+    c.height = 512;
     const g = c.getContext('2d')!;
+    g.scale(2, 2); // drawn at 64×256, rasterised at twice the resolution
     g.strokeStyle = '#4c6a2a';
     g.lineWidth = 3;
     g.beginPath();
@@ -524,6 +442,8 @@ export async function createDesert(ctx: RealmContext): Promise<Realm> {
     far: 18000,
     seatPolar: 1.08,
     menuPolar: 1.33,
+    maxZoom: 4.5,
+    maxPolar: 1.45,
     update(dt, time) {
       flames.update(time);
       embers.update(dt, time);

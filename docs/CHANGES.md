@@ -240,3 +240,40 @@ Player feedback: lag on phones after a few minutes, some lag on PCs, flat/unstea
   - Recent arenas stay built in memory (2 on phones, 3 on computers, none on Low).
   - Shaders are reused across arenas: a fixed number of light slots, fog always present, and no synchronous
     shader-error checks in production.
+
+## v3.0 — Walnut & Ivory, rebuilt arenas, music, offline play and native apps
+
+**Look and menus**
+- New "Walnut & Ivory" theme: carved-wood panels, brass accents and a chequered Play button replace the old
+  glass look. Cinzel and Manrope fonts. Settings is now a wooden tab rail (Game, Graphics, Sound, Comfort).
+- Every launch starts against Beginner. The White/Black choice is gone: pick your own pieces and the opponent
+  gets a contrasting set automatically. Online, the host and the guest each choose only their own pieces.
+
+**Arenas**
+- Metropolis: penthouse terrace with wood decking and festoon lights, helipad on the next tower, animated
+  traffic, detailed facades, black-marble table and a champagne/walnut board.
+- Pharaoh Sands: wind-rippled dunes, honey-alabaster altar and offering tables with scanned brassware.
+  The painted coffins and mummies are gone.
+- Kyoto: thousands of swaying grass blades, mossy lawn, lacquered table, silk cushions.
+- Café: no more line across the table (it was a ceiling-beam shadow), no croissant, one cup per player.
+- All arenas: full 360° orbit, lower tilt and further zoom. 4096 px shadows on High, 16x texture filtering.
+
+**Music**
+- A generative score for each arena, with instruments modelled in Web Audio.
+
+**Smoothness**
+- Auto quality no longer rebuilds the arena in the middle of a match. That caused freezes of several seconds,
+  often on a capture; it now lightens what it can instantly and finishes the switch at the menu.
+- Every effect shader is built while the arena loads, so the first captures no longer stutter.
+- Resolution never changes while a piece is moving.
+
+**Input**
+- Clicks follow the real silhouette of each piece. Where pieces overlap on screen, the one that can move wins.
+  Pressing a move dot plays the move even if a piece in front overlaps it.
+
+**Phones, offline and apps**
+- Landscape layout: full-height board, players left, controls right. Match start goes fullscreen and sideways
+  where the browser allows it; otherwise a prompt asks you to turn the phone.
+- Phones now use full-resolution arenas and smoother edges (Low quality keeps the light files).
+- Offline play through a service worker, with a "download all arenas" button in Settings.
+- Android and iOS apps built from the same code by GitHub Actions.

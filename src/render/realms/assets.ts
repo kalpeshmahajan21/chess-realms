@@ -56,7 +56,7 @@ export class AssetScope {
   async texture(path: string, opts: { srgb?: boolean; repeat?: [number, number]; anisotropy?: number } = {}): Promise<THREE.Texture> {
     const tex = await texLoader.loadAsync(ASSET_ROOT + assetPath(path));
     tex.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    tex.anisotropy = opts.anisotropy ?? 8;
+    tex.anisotropy = opts.anisotropy ?? 16; // clamped to the GPU's maximum by three.js
     if (opts.repeat) {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(...opts.repeat);
@@ -96,7 +96,11 @@ export class AssetScope {
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       mats.forEach(mat => {
         this.track(mat);
-        for (const v of Object.values(mat)) if (v && (v as THREE.Texture).isTexture) this.track(v as THREE.Texture);
+        for (const v of Object.values(mat)) {
+          if (!v || !(v as THREE.Texture).isTexture) continue;
+          (v as THREE.Texture).anisotropy = 16; // keeps scanned props crisp at glancing angles
+          this.track(v as THREE.Texture);
+        }
       });
     });
     return gltf.scene;

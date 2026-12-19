@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AssetScope } from './assets.ts';
-import { box, glowTexture, place, rng, tiled, worldUV } from './kit.ts';
+import { box, glowTexture, place, rng, tiled, veinedMarble, worldUV } from './kit.ts';
 import type { Realm, RealmContext, RealmLighting } from './types.ts';
 
 /*
- * Metropolis Night — a rooftop helipad high above a New York–style city at night.
+ * Metropolis Night — a penthouse terrace high above a New York–style city at night, the helipad on the
+ * neighbouring tower.
  * Hundreds of procedurally lit skyscrapers surround the roof (Empire State and Chrysler-style landmarks
  * among them); a helicopter circles with blinking lights and a sweeping searchlight.
  *
@@ -14,7 +15,8 @@ import type { Realm, RealmContext, RealmLighting } from './types.ts';
  */
 const ROOF = -8;
 const STREET = ROOF - 1900; // ≈ 190 m tower
-const PAD = 120; // roof half-size
+const PAD = 46; // terrace half-size (≈ 9 m square): small, so the city drops away right behind the board
+const HELI = { x: 270, z: 130, y: ROOF - 46, half: 80 }; // helipad tower next door
 
 const SKY_FRAG = /* glsl */ `
   varying vec3 vDir;
@@ -82,7 +84,13 @@ function windowMaterial(base: THREE.MeshStandardMaterial, opts: { litRatio: numb
             float lit = step(1.0 - ${opts.litRatio.toFixed(2)} * (0.4 + floorLit * 1.2), r);
             vec3 warm = mix(vec3(1.0, 0.62, 0.28), vec3(0.7, 0.82, 1.0), step(0.78, wh(id * 1.7 + vSeed)));
             float bright = 0.6 + 0.8 * wh(id + 3.1);
-            totalEmissiveRadiance += warm * win * lit * bright * 0.75;
+            // Rooms are brighter near the window head and fall off toward the sill (ceiling lights inside).
+            float room = mix(0.55, 1.15, smoothstep(0.18, 0.86, f.y));
+            totalEmissiveRadiance += warm * win * lit * bright * room * 0.8;
+            // Spandrel band at each floor slab, and a dim glow in unlit offices (screens, corridors).
+            float band = step(f.y, 0.1);
+            diffuseColor.rgb *= mix(1.0, 1.35, band);
+            totalEmissiveRadiance += vec3(0.08, 0.1, 0.16) * win * (1.0 - lit) * step(0.72, wh(id * 2.3 + 1.7)) * 0.35;
             // Unlit glass is darker and glossier than the mullions.
             diffuseColor.rgb *= mix(1.0, 0.25, win) * mix(1.0, 0.2, win * lit);
           }
@@ -112,13 +120,15 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
   group.name = 'Realm:metropolis';
   const r = rng(1919);
 
-  const [env, deckTex, parapetTex, facadeTex, granite, aircon, secLight] = await Promise.all([
+  const [env, deckTex, parapetTex, facadeTex, granite, deckWood, blackMarble, aircon, shrub] = await Promise.all([
     assets.hdr('hdri/rooftop_night_1k.hdr'),
     assets.pbr('anti_slip_concrete'),
     assets.pbr('concrete_wall_008'),
     assets.pbr('rectangular_facade_tiles'),
     assets.pbr('granite_tile'),
-    ...['exterior_aircon_unit', 'security_light'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
+    assets.pbr('hinoki_planks'),
+    assets.pbr('marble_01'),
+    ...['exterior_aircon_unit', 'potted_plant_01'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
   ]);
 
   // ------------------------------------------------------------------ night sky
@@ -171,6 +181,7 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
   for (const [x, z, w, d, h] of [[-520, -80, 300, 260, 2300], [470, -360, 280, 300, 1550], [-420, 520, 260, 240, 1500], [540, 420, 300, 260, 2700], [40, -720, 340, 260, 2100], [-60, 700, 300, 300, 1700]] as const) {
     glass.push({ x, z, w, d, h, y: STREET });
   }
+  const tint = new THREE.Color();
   const toInstances = (list: B[], mat: THREE.Material) => {
     const mesh = new THREE.InstancedMesh(unit, mat, list.length);
     const m = new THREE.Matrix4();
@@ -178,11 +189,44 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
       m.makeScale(b.w, b.h, b.d);
       m.setPosition(b.x, b.y, b.z);
       mesh.setMatrixAt(i, m);
+      // No two facades alike: cool glass, bronze glass, limestone, brick.
+      tint.setHSL(0.55 + (r() - 0.5) * 0.18, 0.08 + r() * 0.12, 0.75 + r() * 0.45);
+      mesh.setColorAt(i, tint);
     });
     mesh.receiveShadow = false;
     return mesh;
   };
   group.add(toInstances(glass, bldMat), toInstances(stone, bldMat2), toInstances(tops, bldMat));
+
+  // Lit crowns: the tallest towers wear a band of light at the top (white, gold, ice blue), some a spire.
+  {
+    const crowns = [...glass, ...stone, ...tops].filter(b => b.y + b.h > ROOF + 200);
+    const crownMesh = new THREE.InstancedMesh(unit, assets.track(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true })), crowns.length * 2);
+    const spireMesh = new THREE.InstancedMesh(assets.track(new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0)), assets.track(new THREE.MeshStandardMaterial({ color: 0xb8bec8, metalness: 1, roughness: 0.3, emissive: 0x334055, emissiveIntensity: 0.6 })), crowns.length);
+    const m = new THREE.Matrix4();
+    const cols = [0xfff1d6, 0xffc870, 0xa9d4ff, 0xfff8ee, 0xffd9a0];
+    let n = 0;
+    let sp = 0;
+    crowns.forEach(b => {
+      const top = b.y + b.h;
+      const c = new THREE.Color(cols[Math.floor(r() * cols.length)]).multiplyScalar(1.6 + r() * 1.2);
+      for (const [dy, hh] of [[-16, 5], [-44, 3]] as const) {
+        m.makeScale(b.w * 1.012, hh, b.d * 1.012);
+        m.setPosition(b.x, top + dy, b.z);
+        crownMesh.setMatrixAt(n, m);
+        crownMesh.setColorAt(n++, c);
+      }
+      if (r() < 0.35) {
+        const hgt = 120 + r() * 260;
+        m.makeScale(6 + r() * 6, hgt, 6 + r() * 6);
+        m.setPosition(b.x, top, b.z);
+        spireMesh.setMatrixAt(sp++, m);
+      }
+    });
+    crownMesh.count = n;
+    spireMesh.count = sp;
+    group.add(crownMesh, spireMesh);
+  }
 
   // Landmarks: an Empire State–style stepped tower with mast, and a Chrysler-style crown.
   const landmarkParts: THREE.BufferGeometry[] = [];
@@ -228,18 +272,15 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
     const c = document.createElement('canvas');
     c.width = c.height = 256;
     const g = c.getContext('2d')!;
+    // Block interiors: dark roofs with scattered courtyard lights (the avenues are drawn separately below).
     g.fillStyle = '#05060a';
     g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#ffb35a';
-    g.fillRect(0, 0, 256, 18);
-    g.fillRect(0, 0, 18, 256);
-    g.fillStyle = '#fff2d6';
-    for (let i = 0; i < 40; i++) g.fillRect(Math.random() * 256, 4 + Math.random() * 10, 3, 2);
+    g.fillStyle = 'rgba(255,214,160,0.55)';
+    for (let i = 0; i < 70; i++) g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
     const t = assets.track(new THREE.CanvasTexture(c));
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(30, 30);
-    t.offset.set(0.35, 0.35);
     const streets = new THREE.Mesh(
       assets.track(new THREE.PlaneGeometry(GRID * 30, GRID * 30).rotateX(-Math.PI / 2)),
       assets.track(new THREE.MeshBasicMaterial({ map: t, color: 0xffffff, fog: true }))
@@ -247,6 +288,39 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
     streets.position.y = STREET + 1;
     group.add(streets);
   }
+
+  // Avenues between the blocks: sodium-lit streets with a river of headlights and tail lights.
+  const lanes: { x: number; z: number; alongX: boolean }[] = [];
+  for (let k = -9; k <= 8; k++) {
+    lanes.push({ x: (k + 0.5) * GRID, z: 0, alongX: false });
+    lanes.push({ x: 0, z: (k + 0.5) * GRID, alongX: true });
+  }
+  {
+    const avenueMat = assets.track(new THREE.MeshBasicMaterial({ color: 0x8a5a26, fog: true }));
+    const parts: THREE.BufferGeometry[] = [];
+    const L = GRID * 19;
+    for (const l of lanes) parts.push(l.alongX ? box(L, 0.5, 34, 0, STREET + 2, l.z) : box(34, 0.5, L, l.x, STREET + 2, 0));
+    group.add(new THREE.Mesh(assets.track(mergeGeometries(parts)!), avenueMat));
+    parts.forEach(g => g.dispose());
+  }
+  const CARS = ctx.qualityName === 'low' ? 0 : 900;
+  const cars = new THREE.InstancedMesh(assets.track(new THREE.BoxGeometry(5, 2, 12)), assets.track(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true })), Math.max(1, CARS));
+  const carState: { lane: number; s: number; v: number; side: number }[] = [];
+  for (let i = 0; i < CARS; i++) {
+    const side = r() < 0.5 ? -1 : 1;
+    carState.push({ lane: Math.floor(r() * lanes.length), s: (r() - 0.5) * GRID * 19, v: (60 + r() * 90) * side, side });
+    // Cars coming toward you show headlights, going away show tail lights.
+    cars.setColorAt(i, new THREE.Color(side > 0 ? 0xfff2d8 : 0xff3a24).multiplyScalar(side > 0 ? 2.2 : 1.8));
+  }
+  cars.count = CARS;
+  cars.frustumCulled = false;
+  if (CARS) group.add(cars);
+  const carM = new THREE.Matrix4();
+  const carQ = new THREE.Quaternion();
+  const carY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  const carS = new THREE.Vector3(1, 1, 1);
+  const carP = new THREE.Vector3();
+  let carAcc = 0;
 
   // Red aircraft-warning beacons on the tallest roofs.
   const beaconPts: THREE.Vector3[] = [];
@@ -260,33 +334,47 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
   const towerMat = assets.track(windowMaterial(new THREE.MeshStandardMaterial({ ...tiled(assets, facadeTex, 0.2), color: 0x3a3936, roughness: 0.7 }), { litRatio: 0.45, floorH: 38, bayW: 14 }));
   const tower = new THREE.Mesh(assets.track(new THREE.BoxGeometry(PAD * 2 + 8, ROOF - 2 - STREET, PAD * 2 + 8).translate(0, (ROOF - 2 + STREET) / 2, 0)), towerMat);
   group.add(tower);
-  const deckMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, deckTex, 0.5), color: 0x7a7c80 }));
-  const deck = new THREE.Mesh(assets.track(worldUV(new THREE.BoxGeometry(PAD * 2, 2, PAD * 2).toNonIndexed().translate(0, ROOF - 1, 0))), deckMat);
+  // Terrace: oiled teak decking framed by a granite border.
+  const deckMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, deckWood, 0.6), color: 0x8a6446, roughness: 0.58 }));
+  const deck = new THREE.Mesh(assets.track(worldUV(new THREE.BoxGeometry(PAD * 2 - 12, 2, PAD * 2 - 12).toNonIndexed().translate(0, ROOF - 0.9, 0), 0, 0, 0, 0.05)), deckMat);
   deck.receiveShadow = true;
   group.add(deck);
-  // Helipad markings: yellow ring + white H, and a ring of edge lights.
-  const paint = assets.track(new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.7 }));
-  const white = assets.track(new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.7 }));
-  const ring = new THREE.Mesh(assets.track(new THREE.RingGeometry(78, 84, 96).rotateX(-Math.PI / 2)), paint);
-  ring.position.y = ROOF + 0.03;
-  ring.receiveShadow = true;
-  group.add(ring);
-  const hParts = [box(8, 0.1, 64, -22, 0.05, 0), box(8, 0.1, 64, 22, 0.05, 0), box(36, 0.1, 8, 0, 0.05, 0)];
-  // The H sits behind the board so it reads from the player's seat.
-  const hMesh = new THREE.Mesh(assets.track(mergeGeometries(hParts)!), white);
-  hMesh.position.z = -52;
-  hMesh.scale.set(0.55, 1, 0.55);
-  hMesh.position.y = ROOF;
-  hMesh.receiveShadow = true;
-  group.add(hMesh);
-  hParts.forEach(g => g.dispose());
-  const edgeLightMat = assets.track(new THREE.MeshBasicMaterial({ color: 0x7cff9a }));
-  const edgeLights = new THREE.InstancedMesh(assets.track(new THREE.SphereGeometry(0.7, 8, 6)), edgeLightMat, 24);
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    edgeLights.setMatrixAt(i, new THREE.Matrix4().makeTranslation(Math.cos(a) * 88, ROOF + 0.4, Math.sin(a) * 88));
+  const borderMat = assets.track(new THREE.MeshPhysicalMaterial({ ...tiled(assets, granite, 2), color: 0x4a4a50, roughness: 0.4, clearcoat: 0.5 }));
+  const border = new THREE.Mesh(assets.track(worldUV(new THREE.BoxGeometry(PAD * 2, 2, PAD * 2).toNonIndexed().translate(0, ROOF - 1, 0))), borderMat);
+  border.receiveShadow = true;
+  group.add(border);
+
+  // ------------------------------------------------------------------ helipad on the tower next door
+  {
+    const hx = HELI.x, hz = HELI.z, hy = HELI.y, hh = HELI.half;
+    const padTower = new THREE.Mesh(assets.track(new THREE.BoxGeometry(hh * 2 + 20, hy - 2 - STREET, hh * 2 + 20).translate(hx, (hy - 2 + STREET) / 2, hz)), towerMat);
+    group.add(padTower);
+    const padDeck = new THREE.Mesh(assets.track(worldUV(new THREE.BoxGeometry(hh * 2, 3, hh * 2).toNonIndexed().translate(hx, hy - 1.5, hz))), assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, deckTex, 0.5), color: 0x5c6066 })));
+    padDeck.receiveShadow = true;
+    group.add(padDeck);
+    const paint = assets.track(new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6, emissive: 0x3a2a00 }));
+    const white = assets.track(new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.6, emissive: 0x222222 }));
+    const ring = new THREE.Mesh(assets.track(new THREE.RingGeometry(hh * 0.66, hh * 0.72, 96).rotateX(-Math.PI / 2)), paint);
+    ring.position.set(hx, hy + 0.05, hz);
+    const hParts = [box(8, 0.1, 54, -18, 0, 0), box(8, 0.1, 54, 18, 0, 0), box(28, 0.1, 8, 0, 0, 0)];
+    const hMesh = new THREE.Mesh(assets.track(mergeGeometries(hParts)!), white);
+    hMesh.position.set(hx, hy + 0.06, hz);
+    hMesh.rotation.y = 0.6;
+    hParts.forEach(g => g.dispose());
+    // Touchdown-zone lights: green ring, yellow edge.
+    const lights = new THREE.InstancedMesh(assets.track(new THREE.SphereGeometry(0.9, 8, 6)), assets.track(new THREE.MeshBasicMaterial({ color: 0xffffff })), 48);
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const rad = i < 24 ? hh * 0.8 : hh * 0.97;
+      lights.setMatrixAt(i, new THREE.Matrix4().makeTranslation(hx + Math.cos(a) * rad, hy + 0.6, hz + Math.sin(a) * rad));
+      lights.setColorAt(i, new THREE.Color(i < 24 ? 0x5cff8a : 0xffd23a).multiplyScalar(2.5));
+    }
+    group.add(ring, hMesh, lights);
+    // Windsock on a mast at the pad corner.
+    const sockPole = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(0.35, 0.5, 26, 8).translate(hx + hh - 6, hy + 13, hz - hh + 6)), assets.track(new THREE.MeshStandardMaterial({ color: 0xbbbbbb, metalness: 0.8, roughness: 0.4 })));
+    const sock = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(2.2, 0.9, 12, 12, 1, true).rotateZ(Math.PI / 2).translate(hx + hh - 12, hy + 25, hz - hh + 6)), assets.track(new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x401000 })));
+    group.add(sockPole, sock);
   }
-  group.add(edgeLights);
 
   // Parapet + glass balustrade.
   const parapetMat = assets.track(new THREE.MeshStandardMaterial({ ...tiled(assets, parapetTex, 0.6), color: 0x8a8884 }));
@@ -321,8 +409,12 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
   railParts.forEach(g => g.dispose());
 
   // Board table: granite top on a brushed-steel pedestal.
-  const graniteMat = assets.track(new THREE.MeshPhysicalMaterial({ ...tiled(assets, granite, 1), color: 0x34343a, clearcoat: 0.8, clearcoatRoughness: 0.1 }));
+  // One seamless slab of Nero Marquina (black marble, white veins).
+  const graniteMat = assets.track(new THREE.MeshPhysicalMaterial({ map: veinedMarble(assets, { base: '#16161a', cloud: 'rgba(70,70,78,0.12)', vein: 'rgba(214,208,200,', seed: 5 }), normalMap: blackMarble.normalMap, normalScale: new THREE.Vector2(0.06, 0.06), roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.34 }));
   const top = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.4, 0.8, 13.4, 3, 0.2)), graniteMat);
+  const brassEdge = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.7, 0.22, 13.7, 2, 0.08)), assets.track(new THREE.MeshStandardMaterial({ color: 0xc9a050, metalness: 1, roughness: 0.32 })));
+  brassEdge.position.y = -0.33 - 0.78;
+  group.add(brassEdge);
   top.position.y = -0.33 - 0.4;
   const stem = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(1.2, 1.2, -1.13 - ROOF, 24).translate(0, (ROOF - 1.13) / 2, 0)), brushed);
   const foot = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(4.5, 5, 0.6, 32).translate(0, ROOF + 0.3, 0)), brushed);
@@ -360,32 +452,44 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
     g.scale.setScalar(s);
     group.add(g);
   };
-  waterTower(-80, ROOF, -80, 1);
   // A few on lower neighbouring roofs.
   for (const b of glass.concat(stone).filter(b => b.y + b.h < ROOF - 100 && Math.hypot(b.x, b.z) < 2200).slice(0, 8)) waterTower(b.x + b.w * 0.2, b.y + b.h, b.z - b.d * 0.2, 1.6);
 
-  place(group, aircon, 12, 82, ROOF, -70, Math.PI / 2);
-  place(group, aircon, 12, 82, ROOF, -40, Math.PI / 2);
-  // Floodlights on poles lighting the board.
-  const floodPos: THREE.Vector3[] = [];
-  for (const [x, z, ry] of [[-60, 70, 2.4], [60, 70, -2.4]] as const) {
-    const pole = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(0.5, 0.7, 34, 8).translate(0, 17, 0)), darkSteel);
-    pole.position.set(x, ROOF, z);
-    group.add(pole);
-    place(group, secLight, 4, x, ROOF + 33, z, ry);
-    floodPos.push(new THREE.Vector3(x, ROOF + 35, z));
+  // Planters with shrubs at the terrace corners; aircon units on the helipad tower.
+  for (const [x, z] of [[-PAD + 9, -PAD + 9], [PAD - 9, -PAD + 9], [-PAD + 9, PAD - 9], [PAD - 9, PAD - 9]] as const) {
+    place(group, shrub, 16, x, ROOF, z, r() * 6);
   }
-  // Antenna mast with a blinking beacon.
+  place(group, aircon, 12, HELI.x - HELI.half + 14, HELI.y, HELI.z + HELI.half - 14, Math.PI / 2);
+  // Festoon lights strung across the terrace (bulbs only: their bloom is the glow).
+  {
+    const pts: THREE.Vector3[] = [];
+    // Strung around the edge of the terrace (never across the board, so no bulb ever sits in front of the game).
+    const corners = [[-PAD + 2, -PAD + 2], [PAD - 2, -PAD + 2], [PAD - 2, PAD - 2], [-PAD + 2, PAD - 2]];
+    for (let k = 0; k < 4; k++) {
+      const [a, b] = [corners[k], corners[(k + 1) % 4]];
+      for (let i = 1; i < 22; i++) {
+        const t = i / 22;
+        const sag = Math.sin(t * Math.PI) * 7;
+        pts.push(new THREE.Vector3(THREE.MathUtils.lerp(a[0], b[0], t), ROOF + 30 - sag, THREE.MathUtils.lerp(a[1], b[1], t)));
+      }
+    }
+    const bulbs = new THREE.InstancedMesh(assets.track(new THREE.SphereGeometry(0.45, 10, 8)), assets.track(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(3) })), pts.length);
+    pts.forEach((p, i) => bulbs.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)));
+    group.add(bulbs);
+    const posts = [...corners].map(([x, z]) => new THREE.Mesh(assets.track(new THREE.CylinderGeometry(0.3, 0.4, 32, 8).translate(x, ROOF + 16, z)), darkSteel));
+    group.add(...posts);
+  }
+  // Antenna mast with a blinking beacon, on the helipad tower.
   const mast = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(0.4, 1.4, 120, 8).translate(0, 60, 0)), steel);
-  mast.position.set(90, ROOF, 90);
+  mast.position.set(HELI.x - HELI.half + 6, HELI.y, HELI.z - HELI.half + 6);
   group.add(mast);
   const mastLight = new THREE.Mesh(assets.track(new THREE.SphereGeometry(1.4, 10, 8)), assets.track(new THREE.MeshBasicMaterial({ color: 0xff2020 })));
-  mastLight.position.set(90, ROOF + 121, 90);
+  mastLight.position.set(mast.position.x, HELI.y + 121, mast.position.z);
   group.add(mastLight);
 
-  // Warm uplight from the floodlights, cool fill from the city.
-  const flood = new THREE.SpotLight(0xffe6c4, 2600, 220, 0.6, 0.6, 2);
-  flood.position.copy(floodPos[0]).lerp(floodPos[1], 0.5).add(new THREE.Vector3(0, 6, 10));
+  // Warm key from a hidden lamp above the board (no visible fixture to flare), cool fill from the city.
+  const flood = new THREE.SpotLight(0xffd6a4, 3800, 160, 0.5, 0.85, 2);
+  flood.position.set(4, 34, 16);
   flood.target.position.set(0, 0, 0);
   group.add(flood, flood.target);
 
@@ -453,7 +557,7 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
   heli.scale.setScalar(0.9);
   group.add(heli);
   // Searchlight: a spot light plus a visible additive light cone.
-  const search = new THREE.SpotLight(0xe8f2ff, 12000, 900, 0.09, 0.5, 1.6);
+  const search = new THREE.SpotLight(0xe8f2ff, 6000, 900, 0.09, 0.5, 1.6);
   group.add(search, search.target);
   const beamMat = assets.track(new THREE.ShaderMaterial({
     transparent: true,
@@ -472,23 +576,24 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
 
   const glowTex = assets.track(glowTexture());
   const flare = new THREE.Sprite(assets.track(new THREE.SpriteMaterial({ map: glowTex, color: 0xdfeaff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-  flare.scale.setScalar(18);
+  flare.scale.setScalar(7);
+  (flare.material as THREE.SpriteMaterial).opacity = 0.7;
   group.add(flare);
 
   const lighting: RealmLighting = {
     environment: env,
-    envIntensity: 0.7,
+    envIntensity: 0.5,
     envRotation: 0,
     // Moonlight key from the moon's direction; the floodlight spot does the warm work.
     sunDir: new THREE.Vector3(-0.45, 0.62, -0.78).normalize(),
     sunColor: 0xa9b8e0,
-    sunIntensity: 0.9,
+    sunIntensity: 0.6,
     hemiIntensity: 0.25,
     exposure: 1.05,
     fog: { color: 0x1a1720, density: 0.00009 },
-    bloom: { strength: 0.4, threshold: 1.6 },
+    bloom: { strength: 0.42, threshold: 2.6 },
     grade: { saturation: 1.05, contrast: 1.08, tint: -0.01, vignette: 0.32 },
-    rim: { dir: new THREE.Vector3(0.3, 0.4, -1), color: 0x9fb8ff, intensity: 0.8 },
+    rim: { dir: new THREE.Vector3(0.3, 0.4, -1), color: 0x9fb8ff, intensity: 0.5 },
   };
 
   const hp = new THREE.Vector3();
@@ -501,13 +606,15 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
     lighting,
     boardStand: 'none',
     far: 20000,
-    seatPolar: 1.08,
-    menuPolar: 1.34,
+    seatPolar: 1.14,
+    menuPolar: 1.36,
+    maxZoom: 4.5,
+    maxPolar: 1.45,
     update(dt, time) {
       skyMat.uniforms.uTime.value = time;
       // Helicopter: slow orbit around the tower, banking into the turn.
-      const a = time * 0.07;
-      const rad = 420;
+      const a = time * 0.06;
+      const rad = 520;
       hp.set(Math.cos(a) * rad, ROOF + 150 + Math.sin(time * 0.3) * 20, Math.sin(a) * rad);
       heli.position.copy(hp);
       look.set(Math.cos(a + 0.05) * rad, hp.y, Math.sin(a + 0.05) * rad);
@@ -522,13 +629,39 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
       // Searchlight sweeps across the roof and the neighbouring towers.
       search.position.copy(hp);
       search.position.y -= 9;
-      const sweep = time * 0.35;
-      search.target.position.set(Math.sin(sweep) * 60, ROOF, Math.cos(sweep * 0.7) * 50);
+      // It sweeps the neighbouring towers and streets, never our terrace (a hot spot there glared off the table).
+      const sweep = time * 0.3;
+      const reach = 220 + Math.sin(time * 0.17) * 90;
+      search.target.position.set(Math.sin(sweep) * reach, ROOF - 120, Math.cos(sweep * 0.8) * reach);
       search.target.updateMatrixWorld();
       beam.position.copy(search.position);
       beamDir.copy(search.target.position).sub(search.position).normalize();
       beam.quaternion.setFromUnitVectors(DOWN, beamDir);
       flare.position.copy(search.position);
+      // Traffic flows along the avenues (updated at 30 Hz; it is far below).
+      carAcc += dt;
+      if (CARS && carAcc > 1 / 30) {
+        const step = carAcc;
+        carAcc = 0;
+        const half = GRID * 9.5;
+        for (let i = 0; i < CARS; i++) {
+          const c = carState[i];
+          c.s += c.v * step;
+          if (c.s > half) c.s -= half * 2;
+          else if (c.s < -half) c.s += half * 2;
+          const l = lanes[c.lane];
+          if (l.alongX) {
+            carP.set(c.s, STREET + 4, l.z + c.side * 8);
+            carQ.copy(carY);
+          } else {
+            carP.set(l.x + c.side * 8, STREET + 4, c.s);
+            carQ.identity();
+          }
+          carM.compose(carP, carQ, carS);
+          cars.setMatrixAt(i, carM);
+        }
+        cars.instanceMatrix.needsUpdate = true;
+      }
       // Beacons blink together.
       beaconMat.opacity = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 2.6));
       (mastLight.material as THREE.MeshBasicMaterial).color.setHex(time % 2 < 1 ? 0xff2020 : 0x300404);

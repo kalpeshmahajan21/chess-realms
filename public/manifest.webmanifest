@@ -4,7 +4,7 @@
   "description": "Cinematic 3D chess across eight arenas.",
   "start_url": "/",
   "display": "fullscreen",
-  "orientation": "any",
+  "orientation": "landscape",
   "background_color": "#08080a",
   "theme_color": "#08080a",
   "icons": [

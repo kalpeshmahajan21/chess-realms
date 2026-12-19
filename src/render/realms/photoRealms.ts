@@ -117,6 +117,8 @@ export async function createStadium(ctx: RealmContext): Promise<Realm> {
     far: 1600,
     seatPolar: 1.1,
     menuPolar: 1.38,
+    maxZoom: 3.6,
+    maxPolar: 1.45,
     onImpact,
     update(dt) {
       for (let i = flashes.length - 1; i >= 0; i--) {

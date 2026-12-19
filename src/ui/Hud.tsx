@@ -56,9 +56,11 @@ export function Hud({ onPause }: { onPause: () => void }) {
 
       <motion.div className="absolute inset-0" animate={{ opacity: s.cinematic ? 0 : 1 }} transition={{ duration: 0.3 }}>
         {/* Player cards */}
-        <div className="absolute left-0 right-0 flex justify-between gap-2 px-3 sm:px-5" style={{ top: 'calc(var(--safe-top) + 12px)' }}>
+        <div className="hud-cards absolute left-0 right-0 flex justify-between gap-2 px-3 sm:px-5" data-near={localSide === 'b' ? 'b' : 'w'} style={{ top: 'calc(var(--safe-top) + 12px)' }}>
           <PlayerCard side="w" name={white.name} isYou={localSide === 'w'} align="left" />
-          <StatusPill />
+          <div className="hud-status contents">
+            <StatusPill />
+          </div>
           <PlayerCard side="b" name={black.name} isYou={localSide === 'b'} align="right" />
         </div>
 
@@ -115,7 +117,8 @@ function PlayerCard({ side, name, isYou, align }: { side: PieceColor; name: stri
   return (
     <motion.div
       layout
-      className={`glass-thin pointer-events-auto rounded-[18px] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-3 min-w-0 flex-1 sm:flex-none sm:w-[260px] ${align === 'right' ? 'flex-row-reverse text-right' : ''}`}
+      data-side={side}
+      className={`hud-card glass-thin pointer-events-auto rounded-[18px] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-3 min-w-0 flex-1 sm:flex-none sm:w-[260px] ${align === 'right' ? 'flex-row-reverse text-right' : ''}`}
       animate={{
         boxShadow: active ? `0 0 0 1.5px ${s.inCheck ? 'rgba(255,69,58,0.9)' : 'rgba(255,255,255,0.55)'}, 0 10px 30px rgba(0,0,0,0.35)` : '0 0 0 0px rgba(255,255,255,0), 0 6px 18px rgba(0,0,0,0.25)',
       }}
@@ -314,7 +317,7 @@ function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: (
     </button>
   );
   return (
-    <div className="absolute left-0 right-0 flex justify-center px-3" style={{ bottom: 'calc(var(--safe-bottom) + 14px)' }}>
+    <div className="hud-dock absolute left-0 right-0 flex justify-center px-3" style={{ bottom: 'calc(var(--safe-bottom) + 14px)' }}>
       <div className="relative">
         <AnimatePresence>
           {camOpen && (
@@ -348,7 +351,7 @@ function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: (
             ? btn('view', <span className="view-toggle" aria-hidden="true">{flat ? '3D' : '2D'}</span>, flat ? 'Switch to 3D view' : 'Switch to 2D view', () => game.toggleBoardView(), { active: flat })
             : btn('cam', <Video size={20} />, 'Camera', () => setCamOpen(o => !o), { active: camOpen, shortcut: 'C' })}
           {btn('moves', <ListOrdered size={20} />, 'Moves', onMoves, { active: movesOpen })}
-          <span className="w-px h-7 mx-1" style={{ background: 'var(--separator)' }} />
+          <span className="hud-dock-sep w-px h-7 mx-1" style={{ background: 'var(--separator)' }} />
           {btn('draw', <Handshake size={20} />, 'Draw', () => game.offerDraw(), { disabled: s.over, shortcut: 'D' })}
           {btn('resign', <Flag size={20} />, 'Resign', () => game.resign(), { disabled: s.over, shortcut: 'R' })}
           {btn('shot', <Camera size={20} />, 'Photo', () => game.screenshot(), { desktopOnly: true })}
