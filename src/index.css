@@ -556,3 +556,8 @@ html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, 
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
+
+/* On-screen keyboard open: dialogs use only the space above it. */
+:root[data-keyboard="open"] .sheet-layer { bottom: auto; height: var(--visible-h); align-items: center; padding: 6px; }
+:root[data-keyboard="open"] .sheet-card { max-height: calc(var(--visible-h) - 12px) !important; border-radius: 22px; padding-bottom: 0 !important; }
+.sheet-card:focus { outline: none; }

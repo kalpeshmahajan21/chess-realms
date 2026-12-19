@@ -40,7 +40,7 @@ jobs:
         with: { name: ChessRealms-Android, path: out/ }
       - name: Start it on a virtual phone
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 22
         run: |
           mkdir -p shots
           export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -48,38 +48,47 @@ jobs:
           SDK="$ANDROID_HOME"; IMG="system-images;android-35;google_apis;x86_64"; ADB="$SDK/platform-tools/adb"
           (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools > /dev/null
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "$IMG" -d pixel_6
-          "$SDK/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect > shots/emulator.log 2>&1 &
-          timeout 360 bash -c "until [ \"\$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
-          $ADB install -r out/ChessRealms.apk
-          # No GPU here, so the 3D scene is drawn by the CPU: use a smaller screen and retry when the phone is busy.
-          $ADB shell wm size 720x1600; $ADB shell wm density 300
           set +e
-          $ADB logcat -c
+          A="timeout 45 $ADB"
           shot() {
-            for i in 1 2 3 4 5 6; do
-              timeout 60 $ADB wait-for-device
-              timeout 90 $ADB shell screencap -p /sdcard/s.png && timeout 60 $ADB pull /sdcard/s.png "shots/$1.png" > /dev/null && [ -s "shots/$1.png" ] && { echo "shot $1"; return 0; }
-              sleep 10
+            for i in 1 2 3; do
+              $A shell screencap -p /sdcard/s.png && $A pull /sdcard/s.png "shots/$1.png" > /dev/null && [ -s "shots/$1.png" ] && { echo "shot $1"; return 0; }
+              sleep 8
             done
-            echo "no shot $1"
+            echo "no shot $1"; return 1
           }
-          saveLog() { timeout 60 $ADB logcat -d | grep -iE "chessrealms|capacitor|AndroidRuntime|chromium|lowmemory|FATAL" | tail -200 > shots/android.log; }
-          $ADB shell am start -W -n com.chessrealms.game/.MainActivity
           # Tap a button by its label, as a player would.
           press() {
-            for i in $(seq 1 20); do
-              timeout 60 $ADB shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-              XY=$($ADB shell cat /sdcard/ui.xml 2>/dev/null | python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else None")
-              if [ -n "$XY" ] && [ "$XY" != None ]; then $ADB shell input tap $XY; echo "pressed $1 at $XY"; return 0; fi
+            for i in 1 2 3 4 5 6; do
+              $A shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+              XY=$($A shell cat /sdcard/ui.xml 2>/dev/null | python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else None")
+              if [ -n "$XY" ] && [ "$XY" != None ]; then $A shell input tap $XY; echo "pressed $1 at $XY"; return 0; fi
               sleep 4
             done
             echo "no button $1"
           }
-          sleep 45; saveLog; shot android-1-start
-          press "Skip for now"; sleep 4; shot android-2-menu
-          press "Play"; sleep 60; shot android-3-match
-          $ADB shell pidof com.chessrealms.game && echo "still running"
-          saveLog; free -m; pgrep -f "emulator.*phone" > /dev/null && echo "emulator alive"; true
+          # No GPU here: the 3D scene is drawn by the CPU, and some software modes hang on WebGL 2. Try each.
+          for GPU in swangle_indirect guest swiftshader_indirect; do
+            echo "== graphics mode $GPU"
+            "$SDK/emulator/emulator" -avd phone -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu $GPU > "shots/emulator-$GPU.log" 2>&1 &
+            EMU=$!
+            timeout 180 bash -c "until [ \"\$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done" || echo "no boot"
+            $A shell wm size 720x1600; $A shell wm density 300
+            $ADB logcat > "shots/log-$GPU.txt" 2>&1 &
+            timeout 120 $ADB install -r out/ChessRealms.apk
+            $A shell am start -W -n com.chessrealms.game/.MainActivity
+            sleep 40
+            kill -0 $EMU && echo "emulator alive" || echo "emulator died"
+            if shot android-1-start; then
+              press "Skip for now"; sleep 4; shot android-2-menu
+              press "Play"; sleep 50; shot android-3-match
+              $A shell pidof com.chessrealms.game && echo "still running"
+              break
+            fi
+            kill -9 $EMU; pkill -9 -f qemu-system; $ADB kill-server; sleep 4
+          done
+          for f in shots/log-*.txt; do grep -iE "chessrealms|capacitor|AndroidRuntime|chromium|FATAL|lowmemory" "$f" | tail -200 > "$f.short"; rm "$f"; done
+          true
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: android-screenshot, path: shots/, if-no-files-found: ignore }

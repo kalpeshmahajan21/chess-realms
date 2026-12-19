@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import type { PieceColor, PieceType } from '../engine/chess.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
+import { isTouchDevice } from '../config/quality.ts';
+import { isNativeApp } from '../utils/device.ts';
 import { hapticTap } from '../utils/haptics.ts';
 
 export const spring = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 } as const;
@@ -109,7 +111,9 @@ export function Sheet({
     // Move focus into the dialog for keyboard and screen-reader users.
     const t = window.setTimeout(() => {
       const first = ref.current?.querySelector<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])');
-      first?.focus({ preventScroll: true });
+      // Focusing a text field on a phone would throw the keyboard over the dialog: focus the dialog instead.
+      const el = first?.tagName === 'INPUT' && (isNativeApp() || isTouchDevice()) ? ref.current : first;
+      el?.focus({ preventScroll: true });
     }, 60);
     return () => {
       window.clearTimeout(t);
@@ -121,7 +125,7 @@ export function Sheet({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center [@media(max-height:520px)]:items-center [@media(max-height:520px)]:p-2"
+          className="sheet-layer fixed inset-0 z-50 flex items-end sm:items-center justify-center [@media(max-height:520px)]:items-center [@media(max-height:520px)]:p-2"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -134,11 +138,12 @@ export function Sheet({
           />
           <motion.div
             ref={ref}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={labelledBy ? undefined : title}
             aria-labelledby={labelledBy}
-            className="glass-strong relative w-full flex flex-col max-h-[88dvh] sm:max-h-[84dvh] [@media(max-height:520px)]:max-h-[calc(100dvh-16px)] [@media(max-height:520px)]:rounded-[24px] rounded-t-[28px] sm:rounded-[28px] overflow-hidden"
+            className="sheet-card glass-strong relative w-full flex flex-col max-h-[88dvh] sm:max-h-[84dvh] [@media(max-height:520px)]:max-h-[calc(100dvh-16px)] [@media(max-height:520px)]:rounded-[24px] rounded-t-[28px] sm:rounded-[28px] overflow-hidden"
             style={{ maxWidth: width, paddingBottom: 'var(--safe-bottom)' }}
             initial={{ y: 40, opacity: 0, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}

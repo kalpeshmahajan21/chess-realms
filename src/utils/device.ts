@@ -36,3 +36,21 @@ export function registerServiceWorker() {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   });
 }
+
+/**
+ * Publish the height left above an on-screen keyboard as --visible-h (see .sheet-layer in index.css), and keep
+ * the field being typed in on screen.
+ */
+export function trackKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const update = () => {
+    const open = window.innerHeight - vv.height * vv.scale > 120 && vv.scale < 1.05;
+    const root = document.documentElement;
+    root.dataset.keyboard = open ? 'open' : 'closed';
+    root.style.setProperty('--visible-h', `${Math.round(vv.height)}px`);
+    if (open) requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }));
+  };
+  vv.addEventListener('resize', update);
+  update();
+}
