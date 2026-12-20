@@ -604,8 +604,8 @@ export class BoardView {
     if (stand === 'pedestal') this.boardGroup.add(pedestal);
 
     if (theme.edgeGlow) {
-      const glowMat = add(new THREE.MeshBasicMaterial({ color: theme.edgeGlow, toneMapped: false }));
-      const glowGeo = add(new THREE.BoxGeometry(FRAME_OUTER + 0.34, 0.035, FRAME_OUTER + 0.34));
+      const glowMat = add(new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.edgeGlow).multiplyScalar(0.8), toneMapped: false }));
+      const glowGeo = add(new THREE.BoxGeometry(FRAME_OUTER + 0.07, 0.025, FRAME_OUTER + 0.07));
       this.edgeGlow = new THREE.Mesh(glowGeo, glowMat);
       this.edgeGlow.position.y = -0.3;
       this.boardGroup.add(this.edgeGlow);

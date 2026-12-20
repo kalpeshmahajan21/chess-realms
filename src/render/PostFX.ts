@@ -54,15 +54,27 @@ const GradeShader = {
 };
 
 export class PostFX {
-  readonly composer: EffectComposer;
+  readonly composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass;
+  /** Phone path only: vignette, tension pulse and fades are CSS layers over the canvas (no extra GPU passes). */
+  private overlay: HTMLDivElement | null = null;
+  private fadeNow = 0;
+  private tensionNow = 0;
   private fxaa: ShaderPass | null = null;
-  private renderPass: RenderPass;
+  private renderPass: RenderPass | null = null;
   tension = 0;
   fade = 0;
 
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, q: QualityPreset, w: number, h: number) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera, q: QualityPreset, w: number, h: number) {
+    this.grade = new ShaderPass(GradeShader);
+    if (q.direct) {
+      this.overlay = document.createElement('div');
+      this.overlay.className = 'scene-overlay';
+      this.overlay.innerHTML = '<i class="vig"></i><i class="ten"></i><i class="fade"></i>';
+      renderer.domElement.parentElement?.appendChild(this.overlay);
+      return;
+    }
     const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q.msaaSamples });
     this.composer = new EffectComposer(renderer, target);
     this.renderPass = new RenderPass(scene, camera);
@@ -72,7 +84,6 @@ export class PostFX {
       this.composer.addPass(this.bloom);
     }
     this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     // MSAA resolves before tone mapping, so bright edges (lamps, white china) can still stair-step at 2x:
     // FXAA on the final image cleans those up.
@@ -109,10 +120,14 @@ export class PostFX {
   }
 
   setCamera(camera: THREE.Camera) {
-    this.renderPass.camera = camera;
+    this.camera = camera;
+    if (this.renderPass) this.renderPass.camera = camera;
   }
 
   setSize(w: number, h: number) {
+    if (!this.composer) return;
+    // The composer keeps its own copy of the pixel ratio: without this, lowering the resolution saved nothing.
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
     if (this.fxaa) {
       const pr = this.renderer.getPixelRatio();
@@ -120,15 +135,48 @@ export class PostFX {
     }
   }
 
+  /** True while a fade or the tension pulse still has to change on screen. */
+  get settling() {
+    return Math.abs(this.fade - this.fadeNow) > 0.01 || Math.abs(this.tension - this.tensionNow) > 0.01;
+  }
+
+  /** Phone path: update the CSS vignette, tension and fade layers. */
+  renderOverlay() {
+    if (!this.overlay) return;
+    const [vig, ten, fade] = this.overlay.children as unknown as HTMLElement[];
+    if (this.fade !== this.fadeNow) {
+      this.fadeNow = this.fade;
+      fade.style.opacity = String(this.fade);
+    }
+    if (this.tension !== this.tensionNow) {
+      this.tensionNow = this.tension;
+      ten.style.opacity = String(this.tension);
+      ten.classList.toggle('on', this.tension > 0.01);
+    }
+    const v = String(this.grade.uniforms.uVignette.value);
+    if (vig.dataset.v !== v) {
+      vig.dataset.v = v;
+      vig.style.opacity = String(Math.min(1, Number(v) * 2));
+    }
+  }
+
   render(dt: number) {
+    if (this.overlay) {
+      this.renderOverlay();
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     const u = this.grade.uniforms;
     u.uTime.value += dt;
     u.uTension.value += (this.tension - u.uTension.value) * Math.min(1, dt * 3);
     u.uFade.value += (this.fade - u.uFade.value) * Math.min(1, dt * 4);
-    this.composer.render(dt);
+    this.composer!.render(dt);
   }
 
   dispose() {
+    this.overlay?.remove();
+    if (!this.composer) return;
     this.composer.renderTarget1.dispose();
     this.composer.renderTarget2.dispose();
     this.bloom?.dispose();

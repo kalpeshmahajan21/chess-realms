@@ -561,3 +561,44 @@ html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, 
 :root[data-keyboard="open"] .sheet-layer { bottom: auto; height: var(--visible-h); align-items: center; padding: 6px; }
 :root[data-keyboard="open"] .sheet-card { max-height: calc(var(--visible-h) - 12px) !important; border-radius: 22px; padding-bottom: 0 !important; }
 .sheet-card:focus { outline: none; }
+
+/* Phone rendering path: effects the computer version draws on the GPU, as plain layers over the canvas. */
+.scene-overlay, .scene-overlay i { position: absolute; inset: 0; pointer-events: none; }
+.scene-overlay .vig { background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.6) 115%); }
+.scene-overlay .ten { opacity: 0; background: radial-gradient(ellipse at center, transparent 50%, rgba(190,12,16,0.5) 110%); transition: opacity 0.4s; }
+.scene-overlay .ten.on { animation: scene-tension 1.25s ease-in-out infinite alternate; }
+.scene-overlay .fade { opacity: 0; background: #000; transition: opacity 0.2s; }
+@keyframes scene-tension { from { filter: opacity(0.45); } to { filter: opacity(1); } }
+
+/* Typing bar (phones): everything needed while typing, in one row above the keyboard. */
+.type-layer {
+  position: fixed; inset: 0 0 auto 0; height: var(--visible-h, 100dvh); z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, #24180f 0%, #140d08 100%);
+}
+.type-bar { width: 100%; max-width: 640px; }
+.type-label { display: block; margin: 0 0 6px 2px; font-size: 13px; font-weight: 600; color: var(--label-2); }
+.type-row { display: flex; gap: 10px; align-items: center; }
+.type-row .field { flex: 1; min-width: 0; min-height: 48px; font-size: 17px; }
+.type-row .btn { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
+
+/* Phones: blurring the live 3D view behind every panel is redone on each frame. Solid tints look the same there. */
+:root[data-touch] { --glass: linear-gradient(180deg, rgba(48, 33, 22, 0.95) 0%, rgba(22, 15, 11, 0.97) 100%); --glass-thin: rgba(36, 25, 17, 0.82); }
+:root[data-touch] *, :root[data-touch] *::before, :root[data-touch] *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* Match result on a phone held sideways: everything fits without scrolling. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .go-card { max-width: 620px !important; padding: 12px 20px !important; border-radius: 24px; }
+  .go-icon { position: absolute; left: 20px; top: 14px; width: 48px !important; height: 48px !important; border-radius: 15px !important; }
+  .go-card #go-title { margin-top: 0; font-size: 26px; line-height: 1.15; }
+  .go-card p { margin-top: 2px; }
+  .go-stats { margin-top: 12px; }
+  .go-stats > * { padding-block: 7px !important; }
+  .go-card > .group-card { margin-top: 8px; padding-block: 7px; }
+  .go-card > .t-footnote { margin-top: 6px; }
+  .go-actions { margin-top: 10px; display: flex; gap: 8px; align-items: stretch; }
+  .go-actions > * { margin: 0 !important; flex: 1; }
+  .go-actions .btn { min-height: 48px; height: 48px; }
+  .go-actions .btn span { display: none; }
+}

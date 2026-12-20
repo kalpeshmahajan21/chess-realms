@@ -124,6 +124,26 @@ Boards now use a satin lacquer (broad sheen instead of a pin-point sun glint).
 
 Measured: 63–87 draw calls per frame in every arena; GPU memory identical after three full laps through all eight arenas (42 geometries / 31 textures each lap — no leaks).
 
+## v3.1 — Phones: speed, sharpness and online rooms
+
+- **Phone rendering rebuilt.** One forward pass with hardware anti-aliasing, tone mapping and colour grade inside the
+  material shaders, and a scenery cache: when only pieces move, the still room is reused instead of redrawn. Moving
+  frames pick the sharpest resolution the phone can keep smooth (learned and remembered per device); a still picture
+  is drawn once at full native resolution, then the phone rests. Fixed a bug that rendered phones at the wrong pixel ratio.
+- **Camera settles properly.** The end of each camera glide no longer creeps on for two invisible seconds of full redraws.
+- **Arenas ready instantly in the app.** All textures ship as GPU-compressed KTX2 (UASTC + zstd); the app builds the
+  other arenas in the background while you are in the menus, sized to the phone's memory. Switching takes under a second
+  with no loading pill.
+- **Piece detail.** Baked soft shading in grooves and under collars, and soft contact shadows where pieces meet the board.
+- **Props sit where they should.** Grand Library books no longer hang off the table; Palace elephants and pots, Kyoto
+  rocks, ferns and katana, Café cups, bottles and jugs all rest on real surfaces.
+- **Deep Space** relit: light panels give black pieces highlights, brushed hull plating on the deck, lighter board frame.
+- **Typing on phones.** A one-row bar sits above the keyboard showing what you type (name, room code, player names).
+- **Online rooms that survive phones.** The room stays open while the host leaves the app to share the code; a dropped
+  connection reconnects by itself and replays any move lost on the way; wrong codes, full rooms and an opponent leaving
+  are shown plainly; codes can be typed as just "8492". Share button on phones.
+- Victory card fits a landscape phone without scrolling.
+
 ## Known limitations
 
 - Pieces and arenas are procedural; there are no sculpted/scanned models or texture photography.

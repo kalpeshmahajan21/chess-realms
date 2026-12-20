@@ -112,7 +112,7 @@ export const ARENA_THEMES: ArenaTheme[] = [
     tagline: 'In orbit above Earth',
     thumb: realThumb('shadow_dungeon'),
     accent: '#7c8cff',
-    board: { style: 'glass', light: '#b9c2cf', dark: '#11141b', frame: '#0b0d12', frameStyle: 'slate', trim: 0xaab4c4, trimMetal: true, label: '#9fb8ff', roughness: 0.14, clearcoat: 1, edgeGlow: 0x4f7dff },
+    board: { style: 'glass', light: '#b9c2cf', dark: '#2b3546', frame: '#3a4454', frameStyle: 'slate', trim: 0xaab4c4, trimMetal: true, label: '#dbe6ff', roughness: 0.2, clearcoat: 1, edgeGlow: 0x4f7dff },
     light: {
       sunColor: 0xe2e6ff, sunIntensity: 1.7, sunDir: [0, 12, 5], skyColor: 0x55608f, groundColor: 0x0a0a14, hemiIntensity: 0.4,
       exposure: 1.05, fogColor: 0x0a0b1c, fogDensity: 0.026,

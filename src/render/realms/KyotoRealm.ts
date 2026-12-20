@@ -527,18 +527,30 @@ export async function createKyoto(ctx: RealmContext): Promise<Realm> {
     // Rocks around the pond edge.
     for (let i = 0; i < 6; i++) {
       const p = pondPts[(i * 8 + 3) % pondPts.length];
-      place(group, i % 2 ? rocks1 : rocks2, 4 + r() * 4, p.x, GROUND - 0.5, p.y, r() * 6);
+      place(group, i % 2 ? rocks1 : rocks2, 5 + r() * 4, p.x, GROUND - 2.2, p.y, r() * 6);
     }
   }
   for (let i = 0; i < 7; i++) {
     const p = pondPts[(i * 7) % pondPts.length];
-    place(group, i % 2 ? fern : shrub, 5 + r() * 4, p.x * 1.08 - 6, GROUND, p.y * 1.08, r() * 6);
+    place(group, i % 2 ? fern : shrub, 5 + r() * 4, p.x * 1.08 - 6, GROUND - 0.5, p.y * 1.08, r() * 6);
   }
   // Tea set beside the board; sword stand inside the tea house.
   place(group, teaSet, 1.3, 9.6, DECK, 4, -0.4);
   if (katanaStand) {
     place(group, katanaStand, 4, 18, DECK, -56, 0.1);
-    place(group, katana, 1.4, 18, DECK + 4, -56, 0.1);
+    // The scan stands upright: lay the sword across the top of its stand.
+    const sword = place(group, katana, 8.5, 0, 0, 0);
+    if (sword) {
+      const rest = new THREE.Group();
+      sword.position.y -= 4.25;
+      const lying = new THREE.Group();
+      lying.add(sword);
+      lying.rotation.z = Math.PI / 2;
+      rest.add(lying);
+      rest.position.set(18, DECK + 4, -56);
+      rest.rotation.y = 0.1;
+      group.add(rest);
+    }
   }
 
   // ------------------------------------------------------------------ trees

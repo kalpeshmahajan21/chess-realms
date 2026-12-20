@@ -108,6 +108,50 @@ const SUN_FRAG = /* glsl */ `
   }
 `;
 
+/** Brushed hull plating for the deck: panel seams, bolts and fine circular brushing. */
+function hullPlates(assets: AssetScope): { map: THREE.Texture; roughnessMap: THREE.Texture } {
+  const size = 1024;
+  const draw = (rough: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d')!;
+    g.fillStyle = rough ? '#707070' : '#c4c8ce';
+    g.fillRect(0, 0, size, size);
+    const mid = size / 2;
+    for (let r = 4; r < mid * 1.45; r += 1.5) {
+      const v = Math.sin(r * 12.9898) * 43758.5453;
+      const n = v - Math.floor(v);
+      g.strokeStyle = n > 0.5 ? `rgba(255,255,255,${(n - 0.5) * 0.16})` : `rgba(0,0,0,${(0.5 - n) * 0.2})`;
+      g.beginPath();
+      g.arc(mid, mid, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.strokeStyle = rough ? '#b0b0b0' : '#3c434e';
+    g.lineWidth = 3;
+    for (const r of [0.86, 0.965]) {
+      g.beginPath();
+      g.arc(mid, mid, mid * r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(mid + Math.cos(a) * mid * 0.5, mid + Math.sin(a) * mid * 0.5);
+      g.lineTo(mid + Math.cos(a) * mid * 0.86, mid + Math.sin(a) * mid * 0.86);
+      g.stroke();
+      g.fillStyle = rough ? '#909090' : '#565e6b';
+      g.beginPath();
+      g.arc(mid + Math.cos(a + 0.06) * mid * 0.91, mid + Math.sin(a + 0.06) * mid * 0.91, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+    const t = assets.track(new THREE.CanvasTexture(c));
+    if (!rough) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  };
+  return { map: draw(false), roughnessMap: draw(true) };
+}
+
 export async function createSpace(ctx: RealmContext): Promise<Realm> {
   const assets = new AssetScope();
   const group = new THREE.Group();
@@ -257,7 +301,7 @@ export async function createSpace(ctx: RealmContext): Promise<Realm> {
   group.add(sun);
 
   // ------------------------------------------------------------------ floating platform under the board
-  const platMat = assets.track(new THREE.MeshPhysicalMaterial({ color: 0x0d0f14, metalness: 0.9, roughness: 0.25, clearcoat: 1 }));
+  const platMat = assets.track(new THREE.MeshStandardMaterial({ color: 0x8b95a5, metalness: 0.85, roughness: 1, ...hullPlates(assets) }));
   const plat = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(7.6, 6.2, 0.9, 96)), platMat);
   plat.position.y = -0.33 - 0.45;
   plat.castShadow = true;
@@ -286,6 +330,17 @@ export async function createSpace(ctx: RealmContext): Promise<Realm> {
   const envEarth = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.25, 0.55).multiplyScalar(1.4) }));
   envEarth.position.set(-30, -520, -300);
   envScene.add(envSun, envEarth);
+  // Soft light panels, as on a station's work deck: without them black pieces have nothing to reflect and vanish.
+  const panel = (w: number, h: number, x: number, y: number, z: number, level: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.82, 0.9, 1).multiplyScalar(level), side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
+  panel(130, 46, 0, 150, 60, 5);
+  panel(34, 120, -150, 60, 30, 4);
+  panel(34, 120, 150, 60, 30, 3);
+  panel(150, 26, 0, 40, -160, 3);
   const pmrem = new THREE.PMREMGenerator(ctx.renderer);
   const envRT = pmrem.fromScene(envScene, 0.02);
   pmrem.dispose();
@@ -306,7 +361,7 @@ export async function createSpace(ctx: RealmContext): Promise<Realm> {
     sunDir: new THREE.Vector3(0.55, 0.62, 0.56).normalize(),
     sunColor: 0xfff5ea,
     sunIntensity: 3.2,
-    hemiIntensity: 0.3,
+    hemiIntensity: 0.55,
     rim: { dir: SUN_DIR.clone(), color: 0xfff2e0, intensity: 2.6 },
     exposure: 1,
     fog: null,

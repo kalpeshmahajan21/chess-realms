@@ -13,9 +13,10 @@ import { PieceView } from './PieceView.ts';
 import { CameraRig } from './CameraRig.ts';
 import { Effects } from './Effects.ts';
 import { PostFX, buildEnvironment } from './PostFX.ts';
+import { installPhoneToneMapping, lightenMaterials, markScenery, SCENERY_LAYER, SceneryCache } from './phoneRender.ts';
 import { batchStatic } from './staticBatch.ts';
 import { REALM_FACTORIES } from './realms/index.ts';
-import { AssetScope, setLiteAssets } from './realms/assets.ts';
+import { AssetScope, enableGpuTextures, setLiteAssets } from './realms/assets.ts';
 import { ALL_ARENAS, holdPrefetch, idlePrefetchOk, prefetchArenas } from './realms/prefetch.ts';
 import type { Realm } from './realms/types.ts';
 import type { ScannedBoard } from './BoardView.ts';
@@ -23,6 +24,33 @@ import type { ArenaId } from '../audio/soundEngine.ts';
 
 /** Ground level of arena scenery relative to the board surface (the board sits on a pedestal). */
 const SCENERY_DROP = -0.85;
+
+/** Moving-frame resolutions this phone settled on last time. */
+const RATIO_KEY = 'cr_phone_ratio_v1';
+function savedRatios(): { full: number; cached: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(RATIO_KEY) ?? '');
+    if (v.full > 0.5 && v.cached > 0.5) return { full: v.full, cached: v.cached };
+  } catch { /* first run */ }
+  return { full: 1.3, cached: 2 };
+}
+
+/** Apps: how many other arenas to keep built in memory (all seven on most phones, fewer with little RAM). */
+const BUDGET_KEY = 'cr_arena_budget_v1';
+const PREBUILD_FLAG = 'cr_prebuilding_v1';
+function arenaBudget(): number {
+  try {
+    // The app was closed by the system while preparing arenas last time: too much for this phone.
+    if (localStorage.getItem(PREBUILD_FLAG)) {
+      localStorage.removeItem(PREBUILD_FLAG);
+      localStorage.setItem(BUDGET_KEY, '2');
+    }
+    const saved = Number(localStorage.getItem(BUDGET_KEY));
+    if (saved) return saved;
+  } catch { /* storage off */ }
+  const gb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+  return gb >= 8 ? 7 : gb >= 4 ? 4 : 1;
+}
 
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -111,8 +139,14 @@ export class ChessScene {
   private slowmo = 0;
   private frameTimes: number[] = [];
   private pixelRatio = 1;
-  /** Touch devices drop to 30 fps when nothing is moving, so phones don't heat up and throttle mid-game. */
-  private readonly idleThrottle = isTouchDevice();
+  /** Phone path: resolution while moving (tuned to the device), and whether the still frame is already drawn. */
+  private ratios = savedRatios();
+  private sampleKind: 'full' | 'cached' = 'full';
+  private moveSamples: number[] = [];
+  private resting = false;
+  private scenery: SceneryCache | null = null;
+  private useScenery = false;
+  private ambientAtRest = false;
   private lastActivity = 0;
   private lastRender = 0;
   private tickCount = 0;
@@ -124,6 +158,9 @@ export class ChessScene {
   /** Recently used arenas kept built (see realmCacheLimit). */
   private realmCache = new Map<ArenaId, { realm: Realm; scanned: ScannedBoard | null; boardScope: AssetScope; quality: ResolvedQuality }>();
   private prevScanned: ScannedBoard | null = null;
+  /** Apps: the arena being built in the background right now (see prebuildArenas). */
+  private prebuilding: { id: ArenaId; done: Promise<void> } | null = null;
+  private arenaBudget = arenaBudget();
   private adaptCooldown = 2;
   private prevState: GameState | null = null;
   private moveInFlight = false;
@@ -135,12 +172,19 @@ export class ChessScene {
     const h = Math.max(1, container.clientHeight);
     this.width = w;
     this.height = h;
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: isTouchDevice(), powerPreference: 'high-performance', stencil: false });
     // Checking shader logs forces each compile to finish synchronously (and defeats parallel compiling):
     // keep it for development only, so arena switches don't stall.
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    enableGpuTextures(this.renderer);
+    if (isTouchDevice()) {
+      installPhoneToneMapping();
+      this.renderer.toneMapping = THREE.CustomToneMapping;
+      this.scenery = new SceneryCache(this.renderer);
+    } else {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    }
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
@@ -149,6 +193,9 @@ export class ChessScene {
 
     this.rig = new CameraRig(w / h);
     this.rig.resize(w / h, h);
+    this.rig.camera.layers.enable(SCENERY_LAYER);
+    // Near things first: whatever they cover is then skipped instead of shaded and painted over.
+    this.renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
 
     const skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERT,
@@ -196,12 +243,19 @@ export class ChessScene {
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(container);
     this.unsubs.push(() => ro.disconnect());
-    const vis = () => (document.hidden ? this.stop() : this.start());
+    const vis = () => {
+      // Closing the app from here on is the player's doing, not a memory problem.
+      if (document.hidden) localStorage.removeItem(PREBUILD_FLAG);
+      return document.hidden ? this.stop() : this.start();
+    };
     document.addEventListener('visibilitychange', vis);
     this.unsubs.push(() => document.removeEventListener('visibilitychange', vis));
     const lost = (e: Event) => {
       e.preventDefault();
       this.stop();
+      // Usually the phone ran out of graphics memory: keep fewer arenas ready from now on.
+      this.arenaBudget = Math.min(this.arenaBudget, 2);
+      localStorage.setItem(BUDGET_KEY, '2');
       this.game.toast('Graphics were reset by the system — recovering…', 'warning');
     };
     const restored = () => {
@@ -213,17 +267,19 @@ export class ChessScene {
 
     this.start();
     if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { __scene: unknown }).__scene = {
-      rig: this.rig, renderer: this.renderer, scene: this.scene, THREE, cinematics: this.cinematicLog,
+      self: this, rig: this.rig, renderer: this.renderer, scene: this.scene, THREE, cinematics: this.cinematicLog,
       // Frame pacing diagnostics for tests: rendered ticks so far, and why the scene counts as active.
-      perf: () => ({ arena: this.builtArena, arenaMs: this.lastArenaMs, ticks: this.tickCount, idleThrottle: this.idleThrottle, sinceActivity: Math.round(performance.now() - this.lastActivity), busy: this.animator.busy, rigMoving: this.rig.moving, slowmo: this.slowmo > 0 }),
+      perf: () => ({ arena: this.builtArena, arenaMs: this.lastArenaMs, ticks: this.tickCount, resting: this.resting, ratios: { ...this.ratios }, ratio: this.pixelRatio, ambientAtRest: this.ambientAtRest, sinceActivity: Math.round(performance.now() - this.lastActivity), busy: this.animator.busy, rigMoving: this.rig.moving, slowmo: this.slowmo > 0 }),
     };
     // Leave the loading screen once the first arena (and its real-world assets) is on screen.
     void firstArena.finally(() => {
       requestAnimationFrame(() => this.game.setSceneReady(true));
       // A few seconds after the first arena is up, quietly fetch the others so switching is near-instant.
       window.setTimeout(() => {
-        if (!this.disposed && idlePrefetchOk(isTouchDevice())) prefetchArenas(ALL_ARENAS);
-      }, 4000);
+        if (this.disposed) return;
+        if (isNativeApp()) void this.prebuildArenas();
+        else if (idlePrefetchOk(isTouchDevice())) prefetchArenas(ALL_ARENAS);
+      }, isNativeApp() ? 1200 : 4000);
     });
   }
 
@@ -234,6 +290,7 @@ export class ChessScene {
     this.qualityName = name;
     this.tierPending = false;
     this.quality = presetFor(name);
+    this.resting = false;
     // Phones get the same full-resolution arenas as computers (they can be stored offline from Settings);
     // only the Low tier uses the lighter files.
     setLiteAssets(name === 'low');
@@ -254,7 +311,7 @@ export class ChessScene {
     this.shadowDirty = 3;
     if (!initial) {
       this.clearRealmCache(); // built for the old quality tier
-      this.setArena(this.game.state.arena, true);
+      void this.setArena(this.game.state.arena, true).then(() => this.prebuildArenas());
       if (this.configurePieces()) this.pieces.sync(this.game.engine.state.board, { rebuild: true });
     }
   }
@@ -280,17 +337,23 @@ export class ChessScene {
   private warmShaders() {
     const prev = this.renderer.getRenderTarget();
     try {
-      this.renderer.setRenderTarget(this.post.composer.renderTarget1);
+      this.renderer.setRenderTarget(this.post.composer?.renderTarget1 ?? null);
       this.renderer.compile(this.scene, this.rig.camera);
       this.effects.drawOnce(() => this.renderFrame(0));
+      this.keepShaders();
     } finally {
       this.renderer.setRenderTarget(prev);
     }
   }
 
+  /** Phone path: strip shading work that cannot be seen at that size. Safe to call again for new objects. */
+  private tuneMaterials() {
+    if (this.quality.direct) lightenMaterials(this.scene, this.quality.anisotropy);
+  }
+
   private configurePieces(force = false): boolean {
     const s = this.game.state;
-    const changed = this.pieces.configure(s.settings.pieceSet, this.quality.pieceSegments, this.qualityName !== 'low', s.p1, s.p2);
+    const changed = this.pieces.configure(s.settings.pieceSet, this.quality.pieceSegments, this.qualityName !== 'low' && !this.quality.direct, s.p1, s.p2);
     return changed || force;
   }
 
@@ -309,6 +372,13 @@ export class ChessScene {
     let realm: Realm | null = null;
     let scanned: ScannedBoard | null = null;
     let boardScope = new AssetScope();
+    // Picked while it is being built in the background: let that finish instead of starting over.
+    if (!force && this.prebuilding?.id === id) {
+      this.game.setArenaLoading(true);
+      await this.prebuilding.done;
+      if (token !== this.arenaToken || this.disposed) return;
+      this.game.setArenaLoading(false);
+    }
     // A recently used arena kept in memory comes back instantly, with no download or rebuild.
     const cached = force ? undefined : this.realmCache.get(id);
     if (cached && cached.quality === this.qualityName) {
@@ -378,6 +448,12 @@ export class ChessScene {
     this.shadowDirty = 3;
     // The arena may change the preferred camera angle.
     this.updateCameraIntent(this.game.state, null);
+    if (this.quality.direct) {
+      for (const o of [this.realm?.group, this.arena.landmarkGroup, this.sky]) if (o) markScenery(o);
+      this.scenery?.invalidate();
+      this.resting = false;
+    }
+    this.tuneMaterials();
     this.warmShaders();
   }
 
@@ -520,8 +596,112 @@ export class ChessScene {
   /** How many previous arenas stay built in memory: none on Low, two on phones/tablets, three on computers. */
   private realmCacheLimit(): number {
     if (this.qualityName === 'low') return 0;
+    if (isNativeApp()) return this.arenaBudget;
     return isTouchDevice() ? 2 : 3;
   }
+
+  /**
+   * Apps: build the other arenas in the background while the player is in the menus, so choosing one is instant.
+   * One at a time, textures sent to the GPU one per frame, and never during a match.
+   */
+  private async prebuildArenas() {
+    if (!isNativeApp() || this.prebuilding || !this.realmCacheLimit()) return;
+    const waitForMenu = async () => {
+      while (!this.disposed && (this.game.state.screen === 'playing' || this.game.state.arenaLoading || document.hidden)) {
+        await new Promise(r => window.setTimeout(r, 500));
+      }
+    };
+    for (const id of ALL_ARENAS) {
+      await waitForMenu();
+      if (this.disposed || this.realmCache.size >= this.realmCacheLimit()) break;
+      const factory = REALM_FACTORIES[id];
+      if (!factory || id === this.builtArena || this.realmCache.has(id)) continue;
+      const quality = this.qualityName;
+      const scan = getArenaTheme(id).board.scan;
+      const boardScope = new AssetScope();
+      const build = async () => {
+        let realm: Realm | null = null;
+        try {
+          const [r, scanned] = await Promise.all([
+            factory({ renderer: this.renderer, quality: this.quality, qualityName: quality }),
+            scan ? this.loadScannedBoard(scan, boardScope) : Promise.resolve(null),
+          ]);
+          realm = r;
+          await this.uploadRealm(realm);
+          if (this.disposed || quality !== this.qualityName || id === this.builtArena) throw new Error('no longer needed');
+          this.realmCache.set(id, { realm, scanned, boardScope, quality });
+        } catch (err) {
+          if (import.meta.env.DEV) console.info(`[arena] ${id} not prebuilt`, err);
+          realm?.dispose();
+          boardScope.dispose();
+        }
+      };
+      localStorage.setItem(PREBUILD_FLAG, '1');
+      this.prebuilding = { id, done: build() };
+      await this.prebuilding.done;
+      this.prebuilding = null;
+      localStorage.removeItem(PREBUILD_FLAG);
+    }
+  }
+
+  /** Send a background arena's textures and shaders to the GPU without dropping frames. */
+  private async uploadRealm(realm: Realm) {
+    const nextFrame = () => new Promise<void>(r => window.setTimeout(r, 24));
+    this.capRealmLights(realm.group);
+    if (this.quality.direct) {
+      markScenery(realm.group);
+      lightenMaterials(realm.group, this.quality.anisotropy);
+    }
+    const textures = new Set<THREE.Texture>();
+    realm.group.traverse(o => {
+      for (const m of [(o as THREE.Mesh).material ?? []].flat()) {
+        for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) textures.add(v as THREE.Texture);
+      }
+    });
+    for (const t of textures) {
+      this.renderer.initTexture(t);
+      await nextFrame();
+    }
+    // Shaders depend on the lights around them: compile in a stand-in scene lit like the real one.
+    const stage = new THREE.Scene();
+    stage.fog = new THREE.FogExp2(0x000000, 0);
+    stage.environment = this.scene.environment;
+    const sun = this.sun.clone();
+    sun.shadow.mapSize.set(64, 64);
+    stage.add(sun, this.rim.clone(), this.hemi.clone(), realm.group);
+    await this.renderer.compileAsync(stage, this.rig.camera);
+    // The board, pieces and effects need their own version for this room's lights.
+    for (const g of [this.board.group, this.pieces.group, this.effects.group]) await this.renderer.compileAsync(g, this.rig.camera, stage);
+    this.keepShaders();
+    await nextFrame();
+    if (!this.disposed && this.game.state.screen !== 'playing') {
+      // Draw it once into a few hidden pixels so its geometry is on the GPU, then put the real picture straight back.
+      const view = this.renderer.getViewport(new THREE.Vector4());
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, 4, 4);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.render(stage, this.rig.camera);
+      this.renderer.setViewport(view);
+      this.keepShaders();
+      this.scenery?.invalidate();
+      this.shadowDirty = Math.max(this.shadowDirty, 1);
+      this.resting = false;
+      this.renderFrame(0);
+    }
+    sun.shadow.map?.dispose();
+    stage.remove(realm.group);
+  }
+
+  /** Apps: never throw a compiled shader away, so returning to a room or a board style needs no recompiling. */
+  private keepShaders() {
+    if (!isNativeApp()) return;
+    for (const p of this.renderer.info.programs ?? []) {
+      if (this.keptShaders.has(p)) continue;
+      this.keptShaders.add(p);
+      (p as unknown as { usedTimes: number }).usedTimes++;
+    }
+  }
+  private keptShaders = new WeakSet<object>();
 
   private stashRealm(id: ArenaId, realm: Realm, scanned: ScannedBoard | null, boardScope: AssetScope) {
     this.realmCache.delete(id);
@@ -554,10 +734,12 @@ export class ChessScene {
     });
     lights.sort((a, b) => b.intensity - a.intensity);
     const keep = this.pointLightSlots();
+    const direct = this.quality.direct;
     lights.slice(keep).forEach(l => l.parent?.remove(l));
     // Shaders are compiled for an exact light count. Pad every arena to the same count (unused lights
     // stay dark) so switching arenas reuses the compiled shaders instead of recompiling all of them.
-    for (let i = Math.min(lights.length, keep); i < keep; i++) {
+    // Phones skip the padding: an unused light still costs time on every pixel.
+    for (let i = Math.min(lights.length, keep); i < keep && !direct; i++) {
       const pad = new THREE.PointLight(0x000000, 0, 1);
       pad.name = 'light-slot';
       group.add(pad);
@@ -566,8 +748,8 @@ export class ChessScene {
     group.traverse(o => {
       if ((o as THREE.SpotLight).isSpotLight) spots.push(o as THREE.SpotLight);
     });
-    spots.slice(2).forEach(l => l.parent?.remove(l));
-    for (let i = spots.length; i < 2; i++) {
+    spots.slice(direct ? 1 : 2).forEach(l => l.parent?.remove(l));
+    for (let i = spots.length; i < 2 && !direct; i++) {
       const pad = new THREE.SpotLight(0x000000, 0, 1);
       pad.name = 'light-slot';
       group.add(pad);
@@ -593,6 +775,7 @@ export class ChessScene {
     ) {
       if (this.configurePieces() && !this.moveInFlight) {
         this.pieces.sync(this.game.engine.state.board, { rebuild: true });
+        this.tuneMaterials();
         this.shadowDirty = 2;
       }
     }
@@ -1061,15 +1244,13 @@ export class ChessScene {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       const now = performance.now();
-      const idle = this.idleThrottle && now - this.lastActivity > 1500;
-      // Phones: at most 60 fps while active (120 Hz screens would double the heat for no visible gain),
-      // and ≈30 fps when nothing is moving. Any touch or animation brings back full speed.
-      const minGap = !this.idleThrottle ? 0 : idle ? 30 : 15;
-      if (now - this.lastRender < minGap) return;
+      if (this.quality.direct) {
+        this.phoneFrame(now);
+        return;
+      }
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
-      this.lastRender = now;
-      this.tick(dt, idle);
+      this.tick(dt);
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -1079,12 +1260,95 @@ export class ChessScene {
     cancelAnimationFrame(this.raf);
   }
 
+  /**
+   * Phones: while something moves, draw at the sharpest resolution this phone can keep smooth. As soon as the
+   * picture is still, draw it once at full native resolution and stop, so it looks crisp and the phone stays cool.
+   * Phones with power to spare keep the ambient animation (petals, water, flames) running at 30 fps meanwhile.
+   */
+  private phoneFrame(now: number) {
+    const moving = now - this.lastActivity < 350 || this.shadowDirty > 0 || this.post.settling;
+    // 60 fps is plenty: 90 and 120 Hz screens would only add heat.
+    if (moving && now - this.lastRender < 14) return;
+    if (!moving && this.resting) {
+      if (!this.ambientAtRest || now - this.lastRender < 32) return;
+    }
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const real = now - this.lastRender;
+    this.last = now;
+    this.lastRender = now;
+    // Pieces moving in front of a still camera: keep the scenery, redraw the rest at full sharpness.
+    this.useScenery = moving && !this.ambientAtRest && !this.rig.moving && !this.rig.inCinematic && !this.orbiting;
+    if (this.useScenery) {
+      this.setRatio(Math.min(this.maxPixelRatio(), this.ratios.cached));
+      if (!this.resting) this.tuneRatio('cached', real);
+      this.resting = false;
+      this.tick(dt);
+      this.useScenery = false;
+    } else if (moving) {
+      this.setRatio(Math.min(this.maxPixelRatio(), this.ratios.full));
+      if (!this.resting) this.tuneRatio('full', real);
+      this.resting = false;
+      this.tick(dt);
+    } else if (!this.resting) {
+      this.resting = true;
+      this.moveSamples.length = 0;
+      this.setRatio(this.maxPixelRatio());
+      this.tick(dt);
+    } else {
+      this.tick(dt);
+    }
+  }
+
+  /**
+   * Pick the resolution for moving frames from the measured frame time, and remember it for next time.
+   * Full frames (the camera moves) and cached-scenery frames (only pieces move) cost very different amounts,
+   * so each has its own.
+   */
+  private tuneRatio(kind: 'full' | 'cached', frameMs: number) {
+    if (frameMs > 400) return; // a pause (tab switch, arena load), not a slow frame
+    if (this.sampleKind !== kind) this.moveSamples.length = 0;
+    this.sampleKind = kind;
+    this.moveSamples.push(frameMs);
+    if (this.moveSamples.length < 12) return;
+    // The median ignores one-off hitches such as a garbage collection.
+    const ms = this.moveSamples.sort((x, y) => x - y)[6];
+    this.moveSamples.length = 0;
+    const max = this.maxPixelRatio();
+    const now = Math.min(max, this.ratios[kind]);
+    let next = now;
+    if (ms > 21) next = now * Math.max(0.6, Math.sqrt(17 / ms));
+    else if (ms < 17.5 && now < max) next = now * 1.06;
+    next = Math.max(kind === 'full' ? this.quality.minPixelRatio : 1.25, Math.min(max, next));
+    // Cost of one full-resolution frame, estimated from the moving ones.
+    if (kind === 'full') this.ambientAtRest = ms * (max / now) ** 2 < 30;
+    if (Math.abs(next - now) > 0.04) {
+      this.ratios[kind] = next;
+      try {
+        localStorage.setItem(RATIO_KEY, JSON.stringify(this.ratios));
+      } catch { /* storage off: tuned again next time */ }
+    }
+  }
+
+  /** A finger is turning the camera (it may pause for a moment without letting go). */
+  private get orbiting() {
+    for (const p of this.pointers.values()) if (p.mode === 'orbit' && p.moved) return true;
+    return false;
+  }
+
+  private setRatio(ratio: number) {
+    if (Math.abs(ratio - this.pixelRatio) < 0.02) return;
+    this.pixelRatio = ratio;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(this.width, this.height, false);
+    this.effects.setViewportHeight(this.height, ratio);
+  }
+
   /** Note that something is happening on screen (input, animation, camera travel): keep full frame rate. */
   private markActive() {
     this.lastActivity = performance.now();
   }
 
-  private tick(dt: number, idle = false) {
+  private tick(dt: number) {
     this.tickCount++;
     // Slow motion around cinematic impacts, eased back to normal speed.
     if (this.slowmo > 0) this.slowmo -= dt;
@@ -1106,9 +1370,7 @@ export class ChessScene {
     if ((this.animator.busy || this.dragSq !== null) && this.tickCount % 2 === 0) this.shadowDirty = Math.max(this.shadowDirty, 1);
     if (this.animator.busy || this.dragSq !== null || this.rig.moving || this.slowmo > 0) this.markActive();
     this.renderFrame(dt);
-    // Throttled idle frames are slow on purpose; judging resolution by them would wrongly lower it.
-    if (!idle) this.adaptResolution(dt);
-    else this.frameTimes.length = 0;
+    if (!this.quality.direct) this.adaptResolution(dt);
   }
 
   private renderFrame(dt: number) {
@@ -1117,6 +1379,12 @@ export class ChessScene {
       this.shadowDirty--;
     }
     this.sky.position.copy(this.rig.camera.position);
+    if (this.useScenery && this.scenery) {
+      this.post.renderOverlay();
+      this.scenery.render(this.scene, this.rig.camera);
+      return;
+    }
+    this.scenery?.invalidate();
     this.post.render(dt);
   }
 
@@ -1172,6 +1440,11 @@ export class ChessScene {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     if (w === this.width && h === this.height) return;
+    // An on-screen keyboard squeezes the page for a moment; the typing bar covers the scene, so leave it alone.
+    if (this.quality.direct && document.activeElement?.id === 'type-bar-input') {
+      window.setTimeout(() => !this.disposed && this.resize(), 400);
+      return;
+    }
     this.width = w;
     this.height = h;
     // A bigger canvas may push past the pixel budget; drop the ratio before resizing.
@@ -1186,6 +1459,7 @@ export class ChessScene {
     this.effects.setViewportHeight(h, this.pixelRatio);
     this.updateCameraIntent(this.game.state, null);
     // Same as above: redraw straight away so rotating a phone or resizing a window never flashes black.
+    this.resting = false;
     if (this.running && !this.disposed) this.renderFrame(0);
   }
 
@@ -1197,6 +1471,7 @@ export class ChessScene {
     this.board.dispose();
     this.effects.dispose();
     this.post.dispose();
+    this.scenery?.dispose();
     this.envRT?.dispose();
     this.realm?.dispose();
     this.clearRealmCache();

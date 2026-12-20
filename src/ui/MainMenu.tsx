@@ -9,6 +9,7 @@ import { PIECE_MATERIALS_LIST } from '../render/pieceMaterials.ts';
 import { prefetchArenas } from '../render/realms/prefetch.ts';
 import { enterLandscapePlay } from '../utils/device.ts';
 import type { ClockMode, GameMode, PieceColor } from '../types.ts';
+import { TextField } from './TypeBar.tsx';
 import { LogoMark, Segmented, softSpring, spring, tap } from './kit.tsx';
 
 export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSettings: () => void; onOpenHelp: () => void; onEditName: () => void }) {
@@ -28,12 +29,12 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
   const oppMat = PIECE_MATERIALS_LIST.find(m => m.id === s.p2.material) ?? PIECE_MATERIALS_LIST[1];
   const arena = getArenaTheme(s.arena);
 
-  const play = () => {
+  const play = (typedCode?: unknown) => {
     tap();
     void enterLandscapePlay();
     if (s.mode === 'online') {
       if (onlineTab === 'host') void game.hostOnline('w');
-      else void game.joinOnline(joinCode);
+      else void game.joinOnline(typeof typedCode === 'string' ? typedCode : joinCode);
       return;
     }
     // You always open the game (light side); your chosen set is yours whichever side that is.
@@ -134,14 +135,16 @@ export function MainMenu({ onOpenSettings, onOpenHelp, onEditName }: { onOpenSet
                           <p className="t-footnote c-3 mt-3">You’ll get a code to share with a friend. You make the first move.</p>
                         </>
                       ) : (
-                        <input
+                        <TextField
                           className="field mt-3 t-mono tracking-widest uppercase"
+                          label="Room code"
                           placeholder="CW-XXXX"
-                          aria-label="Room code"
+                          action="Join"
+                          uppercase
                           value={joinCode}
                           maxLength={8}
-                          onChange={e => setJoinCode(e.target.value.toUpperCase())}
-                          onKeyDown={e => e.key === 'Enter' && joinCode.trim() && play()}
+                          onChange={setJoinCode}
+                          onSubmit={play}
                         />
                       )}
                     </>
@@ -269,7 +272,7 @@ function NameRow({ color, value, onChange, placeholder }: { color: PieceColor; v
   return (
     <label className="row">
       <span className="w-6 h-6 rounded-full shrink-0" style={{ background: color === 'w' ? 'var(--white-side)' : 'var(--black-side)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.25)' }} aria-hidden="true" />
-      <input className="flex-1 bg-transparent border-none outline-none t-body min-w-0" value={value} placeholder={placeholder} maxLength={18} aria-label={`${color === 'w' ? 'White' : 'Black'} player name`} onChange={e => onChange(e.target.value)} />
+      <TextField className="flex-1 bg-transparent border-none outline-none t-body min-w-0" value={value} placeholder={placeholder} maxLength={18} label={`${color === 'w' ? 'White' : 'Black'} player name`} onChange={onChange} />
       <span className="t-footnote c-3">{color === 'w' ? 'White' : 'Black'}</span>
     </label>
   );

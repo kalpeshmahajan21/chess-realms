@@ -44,6 +44,11 @@ export interface OnlineState {
   roomCode: string;
   role: 'host' | 'guest';
   connected: boolean;
+  /** The room is registered and can be joined. */
+  ready?: boolean;
+  /** The match has begun (so a missing connection means a drop, not a wait). */
+  started?: boolean;
+  problem?: 'no-room' | 'unreachable' | 'server' | 'left' | 'full';
 }
 
 export interface GameState {
@@ -591,7 +596,7 @@ export class GameController {
     const s = this.state;
     const fenBefore = this.engine.getFen();
     // Re-resolve against the current position: a queued move must still be legal when its turn comes.
-    const legal = this.engine.generateLegalMoves().find(m => m.from === candidate.from && m.to === candidate.to && m.promotion === candidate.promotion);
+    const legal = this.engine.generateLegalMoves().find(m => m.from === candidate.from && m.to === candidate.to && (m.promotion ?? null) === (candidate.promotion ?? null));
     if (!legal) return;
     const moved = this.engine.makeMove(legal);
     if (!moved) return;
@@ -913,7 +918,7 @@ export class GameController {
         const mine = (materials?.mine as PlayerProfile['material'] | undefined) ?? s.p1.material;
         const theirs = (materials?.theirs as PlayerProfile['material'] | undefined) ?? s.p2.material;
         this.store.set({
-          online: { roomCode: s.online?.roomCode || '', role, connected: true },
+          online: { roomCode: s.online?.roomCode || '', role, connected: true, started: true },
           p1: { ...s.p1, color: myColor, material: mine },
           p2: { ...s.p2, name: peerName, color: myColor === 'w' ? 'b' : 'w', material: theirs },
         });
@@ -930,7 +935,25 @@ export class GameController {
       onDisconnected: () => {
         const s = this.state;
         if (s.online) this.store.set({ online: { ...s.online, connected: false } });
-        if (s.screen === 'playing' && !s.result) this.toast('Opponent disconnected.', 'warning');
+      },
+      getMoves: () => this.engine.state.moveHistory.map(m => ({ from: m.from, to: m.to, promotion: m.promotion ?? undefined })),
+      onReconnected: (peerName, theirs) => {
+        const s = this.state;
+        if (s.online) this.store.set({ online: { ...s.online, connected: true } });
+        this.toast(`${peerName} is back.`, 'success');
+        // Play any moves made on their board that never reached this one.
+        const mine = this.engine.state.moveHistory;
+        if (theirs.length <= mine.length || !mine.every((m, i) => m.from === theirs[i].from && m.to === theirs[i].to)) return;
+        for (const m of theirs.slice(mine.length)) void this.commitMove({ from: m.from, to: m.to, promotion: m.promotion } as Move, false);
+      },
+      onOpponentLeft: () => {
+        const s = this.state;
+        if (s.online) this.store.set({ online: { ...s.online, connected: false, problem: 'left' } });
+        this.stopClock();
+      },
+      onRoomFull: () => {
+        const s = this.state;
+        if (s.online) this.store.set({ online: { ...s.online, connected: false, problem: 'full' } });
       },
       onMoveReceived: (remote: RemoteMovePayload) => {
         const move = this.engine
@@ -969,37 +992,49 @@ export class GameController {
   async hostOnline(colorPref: 'w' | 'b' | 'random') {
     const om = await this.ensureOnline();
     const { OnlineMultiplayerManager } = await import('../utils/onlineMultiplayer.ts');
-    const code = OnlineMultiplayerManager.generateRoomCode();
+    let code = OnlineMultiplayerManager.generateRoomCode();
     const color: PieceColor = colorPref === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorPref;
     this.store.set({ mode: 'online', online: { roomCode: code, role: 'host', connected: false } });
     this.updatePlayer('p1', { color });
     this.store.set({ p2: { ...this.state.p2, name: 'Waiting…' } });
     this.startMatch();
     this.stopClock();
-    try {
-      await om.createRoom(code, color, this.state.p1.name, this.state.p1.material);
-    } catch {
-      this.toast('Peer network unavailable — same-device tabs still work.', 'warning');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await om.createRoom(code, color, this.state.p1.name, this.state.p1.material);
+        if (this.state.online?.roomCode === code) this.store.set({ online: { ...this.state.online, ready: true } });
+        return;
+      } catch (err) {
+        if (this.state.online?.roomCode !== code) return; // left meanwhile
+        // Somebody else has this code: take another one.
+        if ((err as { type?: string })?.type === 'unavailable-id') {
+          code = OnlineMultiplayerManager.generateRoomCode();
+          this.store.set({ online: { ...this.state.online, roomCode: code } });
+        } else await new Promise(r => setTimeout(r, 1500));
+      }
     }
+    om.disconnect();
+    if (this.state.online) this.store.set({ online: { ...this.state.online, problem: 'server' } });
   }
 
   async joinOnline(code: string) {
     const om = await this.ensureOnline();
-    const clean = code.trim().toUpperCase();
-    if (!clean) return;
+    // Accept "cw-8492", "CW 8492" and just "8492".
+    const typed = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!typed) return;
+    const clean = `CW-${typed.length > 4 && typed.startsWith('CW') ? typed.slice(2) : typed}`;
     this.store.set({ mode: 'online', online: { roomCode: clean, role: 'guest', connected: false } });
     this.store.set({ p2: { ...this.state.p2, name: 'Connecting…' } });
     this.startMatch();
     this.stopClock();
-    try {
-      await om.joinRoom(clean, this.state.p1.name, this.state.p1.material);
-    } catch {
-      this.toast('Could not reach that room.', 'warning');
+    const result = await om.joinRoom(clean, this.state.p1.name, this.state.p1.material);
+    if ((result === 'no-room' || result === 'unreachable') && this.state.online?.roomCode === clean) {
+      this.store.set({ online: { ...this.state.online, connected: false, problem: result } });
     }
   }
 
   private leaveOnline() {
-    this.online?.disconnect();
+    this.online?.leave();
     this.store.set({ online: null, mode: 'vs_ai', p2: { ...this.state.p2, name: aiDisplayName(this.state.aiLevel) } });
   }
 

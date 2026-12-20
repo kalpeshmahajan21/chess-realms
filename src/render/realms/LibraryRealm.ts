@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AssetScope } from './assets.ts';
+import { centreOn } from './kit.ts';
 import type { Realm, RealmContext, RealmLighting } from './types.ts';
 
 /*
@@ -62,7 +63,7 @@ export async function createLibrary(ctx: RealmContext): Promise<Realm> {
     assets.pbr('plastered_wall_04', [1, 1]),
     assets.pbr('brown_leather', [1, 1]),
     assets.pbr('poly_wool_herringbone', [1, 1]),
-    ...['Chandelier_01', 'ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'book_encyclopedia_set_01', 'vintage_oil_lamp', 'potted_plant_02', 'side_table_tall_01', 'antique_ceramic_vase_01'].map(n =>
+    ...['Chandelier_01', 'ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'book_encyclopedia_set_01', 'vintage_oil_lamp', 'potted_plant_01', 'side_table_tall_01', 'antique_ceramic_vase_01'].map(n =>
       assets.model(`models/${n}.glb`).catch(() => null)
     ),
   ]);
@@ -245,7 +246,7 @@ export async function createLibrary(ctx: RealmContext): Promise<Realm> {
   const place = (obj: THREE.Object3D | null, height: number, x: number, y: number, z: number, ry = 0) => {
     if (!obj) return null;
     const o = obj.clone();
-    const b = new THREE.Box3().setFromObject(o);
+    const b = new THREE.Box3().setFromObject(o, true);
     const s = height / Math.max(b.max.y - b.min.y, 0.001);
     o.scale.setScalar(s);
     o.position.set(x, y - b.min.y * s, z);
@@ -259,7 +260,7 @@ export async function createLibrary(ctx: RealmContext): Promise<Realm> {
   place(vase, 3.2, -18.5, FLOOR + 7.2, -6, 0);
   place(clock, 21, 36, FLOOR, -38, -Math.PI / 4);
   place(plant, 13, -37, FLOOR, -37, 0.6);
-  place(encyclopedia, 2.6, 8.4, tableTopY, -5.6, -0.25);
+  centreOn(place(encyclopedia, 2.2, 0, tableTopY, 0, -0.12), 7.5, -6.1);
   place(oilLamp, 4.6, -9, tableTopY, 6, 0.4);
   // Marble bust on a column in the far corner.
   const pedestal = new THREE.Mesh(assets.track(new THREE.CylinderGeometry(2, 2.3, 12, 32)), tableMat);

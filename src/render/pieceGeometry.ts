@@ -273,6 +273,43 @@ function warrior(type: PieceType): THREE.BufferGeometry {
   return both;
 }
 
+// ----------------------------------------------------------------------------- soft shading
+
+/**
+ * Darkens grooves, the undersides of collars and the foot of each piece (how much sky each point can see, worked
+ * out once from the turned profile and stored per vertex). Gives carved depth for free: nothing to compute per frame.
+ */
+function bakeShading(g: THREE.BufferGeometry, strength: number) {
+  const pos = g.attributes.position;
+  const BINS = 72;
+  const top = Math.max(0.01, g.boundingBox?.max.y ?? 1);
+  const outline = new Float32Array(BINS);
+  const bin = (y: number) => Math.min(BINS - 1, Math.max(0, Math.floor((y / top) * BINS)));
+  for (let i = 0; i < pos.count; i++) {
+    const b = bin(pos.getY(i));
+    outline[b] = Math.max(outline[b], Math.hypot(pos.getX(i), pos.getZ(i)));
+  }
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const r = Math.hypot(pos.getX(i), pos.getZ(i));
+    let above = 0;
+    let below = 0;
+    for (let b = 0; b < BINS; b++) {
+      const dr = outline[b] - r;
+      const dy = ((b + 0.5) / BINS) * top - y;
+      if (dr <= 0.004 || Math.abs(dy) < (top / BINS) * 0.8 || Math.abs(dy) > 0.45) continue;
+      const a = Math.atan2(dr, Math.abs(dy)) / (Math.PI / 2);
+      if (dy > 0) above = Math.max(above, a);
+      else below = Math.max(below, a);
+    }
+    const floor = Math.exp(-Math.max(0, y) / 0.05) * 0.35;
+    const v = Math.max(0.28, 1 - strength * (above * 0.75 + below * 0.45) - floor);
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+
 // ----------------------------------------------------------------------------- cache
 
 const cache = new Map<string, THREE.BufferGeometry>();
@@ -290,6 +327,7 @@ export function getPieceGeometry(set: PieceSetId, type: PieceType, segments: num
     g = build(segments);
     profileDetail = 1;
   }
+  bakeShading(g, type === 'n' || set === 'warrior' ? 0.4 : 1);
   cache.set(key, g);
   return g;
 }

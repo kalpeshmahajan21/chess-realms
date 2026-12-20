@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, Copy, Flag, Handshake, Lightbulb, ListOrdered, Menu, RotateCcw, Video, Check, X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { game, GameState } from '../game/GameController.ts';
+import { game, GameState, OnlineState } from '../game/GameController.ts';
 import { useStore } from '../game/store.ts';
 import type { CameraPreset, PieceColor, PieceType } from '../types.ts';
 import { Dots, PieceIcon, Sheet, softSpring, spring, tap } from './kit.tsx';
+import { isTouchDevice } from '../config/quality.ts';
 import { TIMING } from '../config/gameConfig.ts';
 
 const VALUES: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -48,7 +49,7 @@ export function Hud({ onPause }: { onPause: () => void }) {
           <>
             <motion.div className="letterbox top-0" initial={{ y: '-100%' }} animate={{ y: 0 }} exit={{ y: '-100%' }} transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }} />
             <motion.div className="letterbox bottom-0 flex items-center justify-center" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}>
-              <span className="t-footnote c-3">Tap or press Space to skip</span>
+              <span className="t-footnote c-3">{isTouchDevice() ? 'Tap to skip' : 'Click or press Space to skip'}</span>
             </motion.div>
           </>
         )}
@@ -76,7 +77,7 @@ export function Hud({ onPause }: { onPause: () => void }) {
         </div>
 
         {/* Online waiting card */}
-        {s.mode === 'online' && s.online && !s.online.connected && !s.result && <WaitingCard code={s.online.roomCode} role={s.online.role} />}
+        {s.mode === 'online' && s.online && !s.online.connected && !s.result && <WaitingCard online={s.online} opponent={s.p2.name} />}
 
         <Dock
           onPause={onPause}
@@ -363,30 +364,58 @@ function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: (
 }
 
 // ---------------------------------------------------------------- online waiting
-function WaitingCard({ code, role }: { code: string; role: 'host' | 'guest' }) {
+const ONLINE_PROBLEMS: Record<NonNullable<OnlineState['problem']>, [title: string, text: string]> = {
+  'no-room': ['No room with this code', 'Check the code, and ask your friend to keep the game open on the room screen.'],
+  unreachable: ['Could not connect', 'The room exists but your networks block a direct link. Try the same Wi-Fi, or switch one phone between Wi-Fi and mobile data.'],
+  server: ['No connection', 'The room could not be created. Check your internet and try again.'],
+  left: ['Your opponent left', 'The room is closed.'],
+  full: ['This room is full', 'Two players are already in this room. Ask your friend for a new code.'],
+};
+
+function WaitingCard({ online, opponent }: { online: OnlineState; opponent: string }) {
+  const { roomCode: code, role, problem } = online;
   const [copied, setCopied] = useState(false);
+  const canShare = isTouchDevice() && !!navigator.share;
+  const send = () => {
+    tap();
+    if (canShare) {
+      void navigator.share({ title: 'Chess Realms', text: `Play chess with me in Chess Realms. Room code: ${code}` }).catch(() => undefined);
+      return;
+    }
+    void navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => undefined);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+  const overline = online.started ? 'Connection lost' : role === 'host' ? (online.ready ? 'Room ready' : 'Creating room') : 'Joining room';
+  const status = online.started ? `Reconnecting to ${opponent}` : role === 'host' ? (online.ready ? 'Send this code to a friend' : 'One moment') : 'Connecting to your friend';
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6">
-      <motion.div className="glass pointer-events-auto rounded-[24px] p-6 w-full max-w-sm text-center" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
-        <div className="t-overline c-2">{role === 'host' ? 'Room created' : 'Joining room'}</div>
-        <div className="t-hero t-mono mt-2 tracking-wider">{code}</div>
-        <p className="t-subhead c-2 mt-3 flex items-center justify-center gap-2">
-          {role === 'host' ? 'Share this code with a friend' : 'Connecting to host'} <Dots />
-        </p>
-        {role === 'host' && (
-          <button
-            className="btn btn-secondary mt-5 btn-block"
-            onClick={() => {
-              tap();
-              void navigator.clipboard?.writeText(code).then(() => setCopied(true));
-              window.setTimeout(() => setCopied(false), 1800);
-            }}
-          >
-            {copied ? <Check size={18} /> : <Copy size={18} />} {copied ? 'Copied' : 'Copy code'}
+      <motion.div className="glass pointer-events-auto rounded-[24px] p-6 w-full max-w-sm text-center [@media(max-height:520px)]:p-4" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={spring} role="status">
+        {problem ? (
+          <>
+            <div className="t-title3">{ONLINE_PROBLEMS[problem][0]}</div>
+            <p className="t-subhead c-2 mt-2">{ONLINE_PROBLEMS[problem][1]}</p>
+          </>
+        ) : (
+          <>
+            <div className="t-overline c-2">{overline}</div>
+            <div className="t-hero t-mono mt-2 tracking-wider">{code}</div>
+            <p className="t-subhead c-2 mt-3 flex items-center justify-center gap-2">
+              {status} <Dots />
+            </p>
+          </>
+        )}
+        {!problem && role === 'host' && !online.started && online.ready && (
+          <button className="btn btn-secondary mt-5 btn-block" onClick={send}>
+            {copied ? <Check size={18} /> : <Copy size={18} />} {copied ? 'Copied' : canShare ? 'Share code' : 'Copy code'}
+          </button>
+        )}
+        {(problem === 'unreachable' || problem === 'no-room') && (
+          <button className="btn btn-primary mt-5 btn-block" onClick={() => { tap(); void game.joinOnline(code); }}>
+            Try again
           </button>
         )}
         <button className="btn btn-ghost mt-2 btn-block" onClick={() => { tap(); game.toMenu(); }}>
-          Cancel
+          {problem || online.started ? 'Back to menu' : 'Cancel'}
         </button>
       </motion.div>
     </div>

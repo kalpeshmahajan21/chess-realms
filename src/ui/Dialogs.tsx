@@ -1,5 +1,3 @@
-import { isTouchDevice } from '../config/quality.ts';
-import { isNativeApp } from '../utils/device.ts';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { HelpCircle, Home, Play, RotateCcw, Settings } from 'lucide-react';
@@ -7,6 +5,7 @@ import { game } from '../game/GameController.ts';
 import { useStore } from '../game/store.ts';
 import type { PieceType } from '../types.ts';
 import { PieceIcon, Sheet, spring, tap } from './kit.tsx';
+import { TextField } from './TypeBar.tsx';
 import { STORAGE_KEYS } from '../config/gameConfig.ts';
 
 // ---------------------------------------------------------------- pause
@@ -180,8 +179,8 @@ export function NameSheet({ open, onClose, firstRun }: { open: boolean; onClose:
   useEffect(() => {
     if (open) setName(current === 'Player 1' ? '' : current);
   }, [open, current]);
-  const save = () => {
-    const n = name.trim();
+  const save = (typed: string = name) => {
+    const n = typed.trim();
     if (!n) return;
     tap();
     game.updatePlayer('p1', { name: n });
@@ -195,8 +194,7 @@ export function NameSheet({ open, onClose, firstRun }: { open: boolean; onClose:
       <form className="p-7" onSubmit={e => { e.preventDefault(); save(); }}>
         <h2 className="t-title1">{firstRun ? 'Welcome to Chess Realms' : 'Your name'}</h2>
         <p className="t-subhead c-2 mt-2">{firstRun ? 'What should we call you? Your name appears on the board and in your records.' : 'Records are kept per name on this device.'}</p>
-        {/* On touch screens, wait for a tap: the keyboard would cover the card. */}
-        <input className="field mt-6" autoFocus={!isTouchDevice() && !isNativeApp()} value={name} maxLength={18} placeholder="Your name" aria-label="Your name" onChange={e => setName(e.target.value)} />
+        <TextField className="field mt-6" label="Your name" placeholder="Your name" action={firstRun ? 'Continue' : 'Save'} autoFocus value={name} maxLength={18} onChange={setName} onSubmit={save} />
         <button type="submit" className="btn btn-primary btn-lg btn-block mt-4" disabled={!name.trim()}>
           {firstRun ? 'Continue' : 'Save'}
         </button>

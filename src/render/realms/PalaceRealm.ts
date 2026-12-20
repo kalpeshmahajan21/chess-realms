@@ -98,7 +98,7 @@ export async function createPalace(ctx: RealmContext): Promise<Realm> {
     assets.pbr('red_sandstone_pavement'),
     assets.pbr('marble_mosaic_tiles'),
     assets.pbr('marble_01'),
-    ...['brass_diya_lantern', 'brass_pot_01', 'brass_vase_03', 'carved_wooden_elephant', 'potted_plant_02'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
+    ...['brass_diya_lantern', 'brass_pot_01', 'brass_vase_03', 'carved_wooden_elephant', 'potted_plant_01'].map(n => assets.model(`models/${n}.glb`).catch(() => null)),
   ]);
 
   const rotation = 0.6;
@@ -370,9 +370,9 @@ export async function createPalace(ctx: RealmContext): Promise<Realm> {
       const m = o as THREE.Mesh;
       if (m.isMesh) m.material = marbleMat;
     });
-    for (const sx of [-1, 1]) place(group, elephant, 10, sx * 26, platTop, -24, sx > 0 ? -Math.PI / 2 - 0.5 : Math.PI / 2 + 0.5);
+    for (const sx of [-1, 1]) place(group, elephant, 10, sx * 27, FLOOR, -24, sx > 0 ? -Math.PI / 2 - 0.5 : Math.PI / 2 + 0.5);
   }
-  for (const x of [-24, 24]) place(group, pot, 4.5, x, platTop, 24, r() * 6);
+  for (const x of [-24, 24]) place(group, pot, 4.5, x, FLOOR, 24, r() * 6);
   // Potted plants along the arcades, vases on the platform corners.
   for (let i = -3; i <= 3; i++) {
     if (i === 0) continue;

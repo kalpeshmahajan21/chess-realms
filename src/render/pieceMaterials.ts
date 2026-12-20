@@ -135,7 +135,7 @@ export function getPieceMaterial(type: PieceMaterialType, side: PieceColor, dupl
   switch (type) {
     case 'marble':
       m = new THREE.MeshPhysicalMaterial({
-        color: dark ? 0x77736e : 0xe8e3db,
+        color: dark ? 0x77736e : 0xdcd6cb,
         map: marbleTexture(),
         roughness: 0.34,
         metalness: 0,
@@ -241,6 +241,7 @@ export function getPieceMaterial(type: PieceMaterialType, side: PieceColor, dupl
   }
   m.name = `piece-${key}`;
   m.envMapIntensity = 1;
+  m.vertexColors = true; // soft shading baked into the geometry
   cache.set(key, m);
   return m;
 }
@@ -249,7 +250,7 @@ export function getPieceMaterial(type: PieceMaterialType, side: PieceColor, dupl
 let trimMat: THREE.MeshPhysicalMaterial | null = null;
 export function getTrimMaterial(): THREE.MeshPhysicalMaterial {
   if (!trimMat) {
-    trimMat = new THREE.MeshPhysicalMaterial({ color: 0xd9ad4a, metalness: 1, roughness: 0.25, clearcoat: 0.4 });
+    trimMat = new THREE.MeshPhysicalMaterial({ color: 0xd9ad4a, metalness: 1, roughness: 0.25, clearcoat: 0.4, vertexColors: true });
   }
   return trimMat;
 }

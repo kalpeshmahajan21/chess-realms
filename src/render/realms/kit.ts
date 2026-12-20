@@ -62,7 +62,7 @@ export function worldUV(g: THREE.BufferGeometry, x = 0, y = 0, z = 0, uvScale = 
 export function place(parent: THREE.Object3D, obj: THREE.Object3D | null, height: number, x: number, y: number, z: number, ry = 0, opts: { shadow?: boolean } = {}) {
   if (!obj) return null;
   const o = obj.clone();
-  const b = new THREE.Box3().setFromObject(o);
+  const b = new THREE.Box3().setFromObject(o, true);
   const s = height / Math.max(b.max.y - b.min.y, 0.001);
   o.scale.setScalar(s);
   o.position.set(x, y - b.min.y * s, z);
@@ -72,10 +72,18 @@ export function place(parent: THREE.Object3D, obj: THREE.Object3D | null, height
   return o;
 }
 
+/** Shift a placed model so its real footprint (not its scan origin) is centred on x, z. For props near an edge. */
+export function centreOn(o: THREE.Object3D | null, x: number, z: number) {
+  if (!o) return;
+  const c = new THREE.Box3().setFromObject(o, true).getCenter(new THREE.Vector3());
+  o.position.x += x - c.x;
+  o.position.z += z - c.z;
+}
+
 /** Scale so the model's widest horizontal extent equals `width`. */
 export function placeByWidth(parent: THREE.Object3D, obj: THREE.Object3D | null, width: number, x: number, y: number, z: number, ry = 0) {
   if (!obj) return null;
-  const b = new THREE.Box3().setFromObject(obj);
+  const b = new THREE.Box3().setFromObject(obj, true);
   const size = b.getSize(new THREE.Vector3());
   return place(parent, obj, (size.y * width) / Math.max(size.x, size.z, 0.001), x, y, z, ry);
 }

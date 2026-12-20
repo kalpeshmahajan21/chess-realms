@@ -27,6 +27,11 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
       - run: bun install --frozen-lockfile
+      - uses: actions/cache@v6
+        with:
+          path: .ktx-cache
+          key: ktx-${{ hashFiles('public/realms/**/*.jpg', 'scripts/ktx.mjs') }}
+          restore-keys: ktx-
       - run: bun run app:sync
       - name: Build the APK (installable) and the Play Store bundle (needs your signing key)
         working-directory: android
@@ -80,7 +85,7 @@ jobs:
             sleep 40
             kill -0 $EMU && echo "emulator alive" || echo "emulator died"
             if shot android-1-start; then
-              press "Skip for now"; sleep 4; shot android-2-menu
+              press "Got it"; sleep 2; press "Skip for now"; sleep 4; shot android-2-menu
               press "Play"; sleep 50; shot android-3-match
               $A shell pidof com.chessrealms.game && echo "still running"
               break
@@ -102,6 +107,11 @@ jobs:
         with: { node-version: 24 }
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - uses: actions/cache@v6
+        with:
+          path: .ktx-cache
+          key: ktx-${{ hashFiles('public/realms/**/*.jpg', 'scripts/ktx.mjs') }}
+          restore-keys: ktx-
       - run: bun run app:sync
       - name: Build for the iPhone simulator, and an unsigned iPhone build (needs your Apple account to install)
         working-directory: ios/App

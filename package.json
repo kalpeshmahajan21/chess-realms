@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx src/engine/chess.test.ts && tsx src/engine/gameplay.test.ts && tsx src/engine/ai.test.ts && tsx src/engine/upgrade.test.ts && tsx src/utils/scoreTracker.test.ts",
     "clean": "rm -rf dist",
-    "app:sync": "npm run build && node node_modules/@capacitor/cli/bin/capacitor sync"
+    "build:app": "tsc --noEmit && vite build --mode app && node scripts/ktx.mjs dist/realms",
+    "app:sync": "npm run build:app && node node_modules/@capacitor/cli/bin/capacitor sync"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -38,6 +39,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.186.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "ktx2-encoder": "^0.6.0",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.3.3",
     "tsx": "4.21.0",
     "typescript": "^7.0.2",

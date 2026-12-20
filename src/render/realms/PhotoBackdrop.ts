@@ -53,7 +53,7 @@ export class PhotoBackdrop {
     photo.colorSpace = THREE.SRGBColorSpace;
     photo.mapping = THREE.UVMapping;
     photo.anisotropy = 4;
-    photo.generateMipmaps = true;
+    if (!(photo as THREE.CompressedTexture).isCompressedTexture) photo.generateMipmaps = true; // app textures carry their own
     photo.minFilter = THREE.LinearMipmapLinearFilter;
     const radius = opts.radius ?? 900;
     this.skybox = new GroundedSkybox(photo, opts.cameraHeight, radius, 96);

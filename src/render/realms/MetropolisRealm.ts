@@ -410,7 +410,7 @@ export async function createMetropolis(ctx: RealmContext): Promise<Realm> {
 
   // Board table: granite top on a brushed-steel pedestal.
   // One seamless slab of Nero Marquina (black marble, white veins).
-  const graniteMat = assets.track(new THREE.MeshPhysicalMaterial({ map: veinedMarble(assets, { base: '#16161a', cloud: 'rgba(70,70,78,0.12)', vein: 'rgba(214,208,200,', seed: 5 }), normalMap: blackMarble.normalMap, normalScale: new THREE.Vector2(0.06, 0.06), roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.34 }));
+  const graniteMat = assets.track(new THREE.MeshPhysicalMaterial({ map: veinedMarble(assets, { base: '#16161a', cloud: 'rgba(70,70,78,0.12)', vein: 'rgba(214,208,200,', seed: 5 }), normalMap: blackMarble.normalMap, normalScale: new THREE.Vector2(0.06, 0.06), roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.5 }));
   const top = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.4, 0.8, 13.4, 3, 0.2)), graniteMat);
   const brassEdge = new THREE.Mesh(assets.track(new RoundedBoxGeometry(13.7, 0.22, 13.7, 2, 0.08)), assets.track(new THREE.MeshStandardMaterial({ color: 0xc9a050, metalness: 1, roughness: 0.32 })));
   brassEdge.position.y = -0.33 - 0.78;

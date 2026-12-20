@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetScope } from './assets.ts';
-import { animateSitter, box, Drifters, glowTexture, makeSitter, place, rng, Sitter, tiled, veinedMarble, worldUV } from './kit.ts';
+import { animateSitter, box, centreOn, Drifters, glowTexture, makeSitter, place, rng, Sitter, tiled, veinedMarble, worldUV } from './kit.ts';
 import type { Realm, RealmContext, RealmLighting } from './types.ts';
 
 /*
@@ -286,7 +286,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   group.add(rail);
   // Back-bar shelves with bottles.
   for (const y of [16, 22, 28]) beamParts.push(box(70, 0.8, 5, 0, FLOOR + y, -HZ + 2.6));
-  for (const y of [16, 22, 28]) for (let x = -30; x <= 30; x += 15) place(group, bottles, 5, x + (r() - 0.5) * 4, FLOOR + y + 0.4, -HZ + 3, r() * 6);
+  for (const y of [16, 22, 28]) for (let x = -27; x <= 27; x += 13.5) centreOn(place(group, bottles, 5, 0, FLOOR + y + 0.4, 0, r() < 0.5 ? 0 : Math.PI), x + (r() - 0.5) * 2, -HZ + 2.8);
   // Espresso machine.
   const espresso = new THREE.Group();
   const em = new THREE.Mesh(assets.track(new THREE.BoxGeometry(14, 7, 6)), chrome);
@@ -320,7 +320,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   place(group, barrel, 10, -72, FLOOR, -46, 1.2);
   place(group, plant, 14, -76, FLOOR, 54, 0.5);
   place(group, plant, 14, 76, FLOOR, 52, 2.1);
-  for (let i = 0; i < 3; i++) place(group, jug, 3.4, 40 + i * 6, FLOOR + 11.9, barZ - 2, r() * 6);
+  for (let i = 0; i < 3; i++) place(group, jug, 3.4, 25 + i * 5.5, FLOOR + 11.9, barZ - 2, r() * 6);
 
   // ------------------------------------------------------------------ merge architecture
   const addMerged = (parts: THREE.BufferGeometry[], mat: THREE.Material, cast = true) => {
@@ -371,7 +371,7 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   const ceramic = assets.track(new THREE.MeshPhysicalMaterial({ color: 0xf6f3ec, roughness: 0.25, clearcoat: 0.8 }));
   const saucer = new THREE.Mesh(assets.track(new THREE.LatheGeometry([[0, 0], [1.3, 0], [2.2, 0.15], [2.4, 0.35], [2.3, 0.4], [1.4, 0.22], [0, 0.22]].map(([a, b]) => new THREE.Vector2(a, b)), 32)), ceramic);
   const body = new THREE.Mesh(assets.track(new THREE.LatheGeometry([[0, 0.2], [0.9, 0.2], [1.25, 0.6], [1.45, 1.6], [1.5, 2.4], [1.38, 2.4], [1.33, 1.6], [1.15, 0.7], [0, 0.6]].map(([a, b]) => new THREE.Vector2(a, b)), 32)), ceramic);
-  const coffee = new THREE.Mesh(assets.track(new THREE.CircleGeometry(1.36, 32).rotateX(-Math.PI / 2)), assets.track(new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.5 })));
+  const coffee = new THREE.Mesh(assets.track(new THREE.CircleGeometry(1.36, 32).rotateX(-Math.PI / 2)), assets.track(new THREE.MeshStandardMaterial({ color: 0x4a2410, roughness: 0.35 })));
   coffee.position.y = 2.1;
   const handle = new THREE.Mesh(assets.track(new THREE.TorusGeometry(0.55, 0.13, 8, 16, Math.PI * 1.3)), ceramic);
   handle.position.set(1.65, 1.4, 0);
@@ -382,11 +382,11 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
   cup.add(saucer, body, coffee, handle, spoon);
   cup.traverse(o => { (o as THREE.Mesh).castShadow = true; });
   cup.scale.setScalar(0.62);
-  cup.position.set(6.4, -1.13 + 0.4, 4.6);
+  cup.position.set(6.4, -0.33, 4.6);
   group.add(cup);
   // The same coffee at the other player's right hand, across the board.
   const cupB = cup.clone();
-  cupB.position.set(-6.4, -1.13 + 0.4, -4.6);
+  cupB.position.set(-6.4, -0.33, -4.6);
   cupB.rotation.y = Math.PI;
   group.add(cupB);
   const steamTex = assets.track(glowTexture('rgba(255,255,255,0.5)', 'rgba(255,255,255,0.12)'));
@@ -430,7 +430,9 @@ export async function createCafe(ctx: RealmContext): Promise<Realm> {
       for (const side of [-1, 1]) {
         const c2 = cup.clone();
         c2.scale.setScalar(0.6);
-        c2.position.set(x + Math.sin(ry) * side * 3 + Math.cos(ry) * 2, topY, z + Math.cos(ry) * side * 3);
+        // In front of each guest, at their right hand, clear of the table edge.
+        c2.position.set(x + Math.cos(ry) * side * 1.8 + Math.sin(ry) * side * 2.1, topY, z - Math.sin(ry) * side * 1.8 + Math.cos(ry) * side * 2.1);
+        c2.rotation.y = ry + (side > 0 ? 0 : Math.PI);
         group.add(c2);
       }
     }

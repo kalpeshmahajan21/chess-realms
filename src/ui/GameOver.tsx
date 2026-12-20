@@ -36,7 +36,7 @@ export function GameOver() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="go-title"
-            className="glass-strong relative w-full sm:max-w-[440px] rounded-t-[28px] sm:rounded-[28px] p-6 sm:p-7 max-h-[100dvh] overflow-y-auto scroll-y [@media(max-height:520px)]:max-h-[calc(100dvh-16px)] [@media(max-height:520px)]:rounded-[24px] [@media(max-height:520px)]:p-5"
+            className="go-card glass-strong relative w-full sm:max-w-[440px] rounded-t-[28px] sm:rounded-[28px] p-6 sm:p-7 max-h-[100dvh] overflow-y-auto scroll-y [@media(max-height:520px)]:max-h-[calc(100dvh-16px)] [@media(max-height:520px)]:rounded-[24px] [@media(max-height:520px)]:p-5"
             style={{ paddingBottom: 'calc(var(--safe-bottom) + 24px)' }}
             initial={{ y: 60, opacity: 0, scale: 0.96 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
@@ -44,7 +44,7 @@ export function GameOver() {
             transition={softSpring}
           >
             <motion.div
-              className="w-16 h-16 rounded-[20px] grid place-items-center mx-auto"
+              className="go-icon w-16 h-16 rounded-[20px] grid place-items-center mx-auto"
               style={{ background: `${tint}22`, color: tint, boxShadow: `0 0 40px ${tint}33` }}
               initial={{ scale: 0.4, rotate: -12 }}
               animate={{ scale: 1, rotate: 0 }}
@@ -58,7 +58,7 @@ export function GameOver() {
               {r?.description ? ` · ${r.description}` : ''}
             </p>
 
-            <div className="grid grid-cols-3 gap-2 mt-6">
+            <div className="go-stats grid grid-cols-3 gap-2 mt-6">
               <Stat label="Moves" value={Math.ceil(s.plies / 2)} />
               <Stat label="Captures" value={`${s.captured.white.length}–${s.captured.black.length}`} />
               <Stat label="Material" value={s.captured.materialAdvantage === 0 ? 'Even' : `${s.captured.materialAdvantage > 0 ? 'W' : 'B'} +${Math.abs(s.captured.materialAdvantage)}`} />
@@ -81,7 +81,7 @@ export function GameOver() {
               </div>
             )}
 
-            <div className="mt-6 space-y-2">
+            <div className="go-actions mt-6 space-y-2">
               <button className="btn btn-primary btn-lg btn-block" autoFocus onClick={() => { tap(); game.rematch(); }}>
                 <RotateCcw size={19} /> Rematch
               </button>

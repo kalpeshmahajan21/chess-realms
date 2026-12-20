@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /** Base URL for realm assets (served from /public/realms). */
@@ -24,6 +25,18 @@ export function assetPath(path: string): string {
     .replace(/^(photo\/.+)_(4k|8k)\.jpg$/, '$1_2k.jpg')
     .replace(/^space\/(milkyway|earth_day)_4k\.jpg$/, 'space/$1_2k.jpg')
     .replace(/^(tex\/[^/]+\/)(diff|nor|rough)\.jpg$/, '$1$2_512.jpg');
+}
+
+/**
+ * The Android and iOS apps carry every texture ready for the phone's GPU (made by scripts/ktx.mjs while the app
+ * is built): nothing to unpack, a quarter of the graphics memory. The website keeps the smaller JPEG downloads.
+ */
+const GPU_TEXTURES = import.meta.env.MODE === 'app';
+let ktxLoader: KTX2Loader | null = null;
+export function enableGpuTextures(renderer: THREE.WebGLRenderer) {
+  if (!GPU_TEXTURES) return;
+  ktxLoader?.dispose();
+  ktxLoader = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).setWorkerLimit(3).detectSupport(renderer);
 }
 
 const hdrLoader = new HDRLoader();
@@ -54,7 +67,15 @@ export class AssetScope {
   }
 
   async texture(path: string, opts: { srgb?: boolean; repeat?: [number, number]; anisotropy?: number } = {}): Promise<THREE.Texture> {
-    const tex = await texLoader.loadAsync(ASSET_ROOT + assetPath(path));
+    let tex: THREE.Texture | null = null;
+    if (ktxLoader) {
+      try {
+        tex = await ktxLoader.loadAsync(ASSET_ROOT + path.replace(/_8k\.jpg$/, '_4k.jpg').replace(/\.jpg$/, '.ktx2'));
+      } catch (err) {
+        console.warn(`[assets] ${path}: GPU version unavailable, using the JPEG`, err);
+      }
+    }
+    tex ??= await texLoader.loadAsync(ASSET_ROOT + assetPath(path));
     tex.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     tex.anisotropy = opts.anisotropy ?? 16; // clamped to the GPU's maximum by three.js
     if (opts.repeat) {

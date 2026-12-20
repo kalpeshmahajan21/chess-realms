@@ -11,6 +11,7 @@ import { Hud } from './ui/Hud.tsx';
 import { GameOver } from './ui/GameOver.tsx';
 import { SettingsSheet } from './ui/SettingsSheet.tsx';
 import { HowToPlay } from './ui/HowToPlay.tsx';
+import { TypeBar } from './ui/TypeBar.tsx';
 import { RotateHint } from './ui/RotateHint.tsx';
 import { ArenaLoading, ConfirmDialog, NameSheet, PauseMenu, PromotionPicker, Toasts } from './ui/Dialogs.tsx';
 
@@ -155,6 +156,7 @@ export default function App() {
         <ConfirmDialog />
         <ArenaLoading />
         <Toasts />
+        <TypeBar />
         <RotateHint active={screen === 'playing'} />
       </ErrorBoundary>
     </MotionConfig>

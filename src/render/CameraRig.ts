@@ -208,15 +208,22 @@ export class CameraRig {
 
     const c = this.current;
     const d = this.desired;
-    c.azimuth = dampAngle(c.azimuth, d.azimuth, this.lambda, dt);
-    c.polar = damp(c.polar, d.polar, this.lambda, dt);
-    c.distance = damp(c.distance, d.distance, this.lambda * 0.9, dt);
-    c.target.x = damp(c.target.x, d.target.x, this.lambda, dt);
-    c.target.y = damp(c.target.y, d.target.y, this.lambda, dt);
-    c.target.z = damp(c.target.z, d.target.z, this.lambda, dt);
+    // An eased approach never quite arrives: the last, invisible part of the glide would keep the whole scene
+    // redrawing for two more seconds. Settle faster once the remaining distance is tiny.
+    let da = Math.abs(c.azimuth - d.azimuth) % (Math.PI * 2);
+    if (da > Math.PI) da = Math.PI * 2 - da;
+    const left = Math.max(da, Math.abs(c.polar - d.polar), Math.abs(c.distance - d.distance) * 0.1, c.target.distanceTo(d.target) * 0.15);
+    const k = this.lambda * (this.track || this.orbitSpeed ? 1 : 1 + 4 * Math.max(0, 1 - left / 0.04));
+    c.azimuth = dampAngle(c.azimuth, d.azimuth, k, dt);
+    c.polar = damp(c.polar, d.polar, k, dt);
+    c.distance = damp(c.distance, d.distance, k * 0.9, dt);
+    c.target.x = damp(c.target.x, d.target.x, k, dt);
+    c.target.y = damp(c.target.y, d.target.y, k, dt);
+    c.target.z = damp(c.target.z, d.target.z, k, dt);
 
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.fovKick = damp(this.fovKick, 0, 3.5, dt);
+    if (Math.abs(this.fovKick) < 0.08) this.fovKick = 0;
     this.apply();
   }
 

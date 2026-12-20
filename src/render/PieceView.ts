@@ -45,6 +45,24 @@ const knightFacing = (color: PieceColor, file: number) => {
   return queenside ? towardOpponent : Math.PI - towardOpponent;
 };
 
+function contactShadows(): THREE.InstancedMesh {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 12, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,0.85)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.42)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.6, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.12, 1.12).rotateX(-Math.PI / 2), mat, 32);
+  m.name = 'contact-shadows';
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  return m;
+}
+
 /**
  * Owns piece meshes. Geometry and materials are shared; each piece is one Mesh.
  * The 3D board is always derived from the engine board via sync(); animations only move meshes.
@@ -58,9 +76,13 @@ export class PieceView {
   private transmission = true;
   private profiles: { w: PieceMaterialType; b: PieceMaterialType; duplicate: boolean } = { w: 'marble', b: 'obsidian', duplicate: false };
   private tmp = new THREE.Vector3();
+  private contact: THREE.InstancedMesh;
+  private contactMatrix = new THREE.Matrix4();
 
   constructor(private animator: Animator) {
     this.group.name = 'Pieces';
+    this.contact = contactShadows();
+    this.group.add(this.contact);
   }
 
   configure(set: PieceSetId, segments: number, transmission: boolean, p1: PlayerProfile, p2: PlayerProfile): boolean {
@@ -440,6 +462,21 @@ export class PieceView {
       const bob = o.liftTarget > 0.07 ? Math.sin(time * 3) * 0.012 : 0;
       o.mesh.position.y = o.lift + bob;
     });
+    this.updateContact();
+  }
+
+  /** The soft dark patch where each piece touches the board; it fades out as the piece is lifted. */
+  private updateContact() {
+    let n = 0;
+    const add = (o: PieceObject) => {
+      const p = o.mesh.position;
+      const s = (1 - Math.max(0, p.y) * 1.6) * o.mesh.scale.x * (o.type === 'p' ? 0.86 : 1);
+      if (s <= 0.05 || n >= 32) return;
+      this.contact.setMatrixAt(n++, this.contactMatrix.makeScale(s, 1, s).setPosition(p.x, 0.004, p.z));
+    };
+    this.pieces.forEach(add);
+    this.contact.count = n;
+    this.contact.instanceMatrix.needsUpdate = true;
   }
 
   /** Axis-aligned pick boxes (cheap hover picking against tall pieces). */
