@@ -297,3 +297,13 @@ Player feedback: lag on phones after a few minutes, some lag on PCs, flat/unstea
 - Phones now use full-resolution arenas and smoother edges (Low quality keeps the light files).
 - Offline play through a service worker, with a "download all arenas" button in Settings.
 - Android and iOS apps built from the same code by GitHub Actions.
+
+## v3.2 — views on phones
+
+- **Your view stays.** Zoom and tilt are kept when the turn changes, after captures and in the next match.
+- **Close view by default** on phones held sideways: the board fills the free space between the player cards and the buttons.
+- **View button** with Close, Wide, Side and 2D. Picking the current view again recentres it.
+- **Smoother turns.** The camera eases round the board instead of jumping at the start, and passes on the side away from the sun, so polished floors no longer flash white.
+- **Less glare** on the board when Black faces the sun.
+- The turn label sits under the top player card, and the green turn dot no longer flies across the board.
+- A match now opens in the 2D or Wide view if that was the last one used.

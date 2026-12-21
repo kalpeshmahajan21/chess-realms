@@ -57,7 +57,7 @@ Every arena is modelled in real 3D around the board and lit by real HDR light, u
 | 🌐 **Online rooms** | Create a room, share the code, play a friend over WebRTC. Each player picks their own pieces. |
 | 👥 **Local two-player** | Pass-and-play on one device, with the camera turning to whoever's move it is. |
 | 💎 **Seven piece finishes** | Marble, obsidian, silver, gold, sapphire, ruby and jade, physically based. |
-| 📱 **Phone, tablet, desktop** | Responsive glass UI tested on 12 screen sizes; one-tap **2D / 3D** view on phones. |
+| 📱 **Phone, tablet, desktop** | Responsive glass UI tested on 12 screen sizes; **Close / Wide / Side / 2D** views on phones, and your own zoom is kept between turns. |
 | ⚡ **Built to stay smooth** | Lighter detail on phones, adaptive resolution, a 30 fps idle mode that stops phones heating up, and an Auto quality that steps down by itself on weak GPUs. |
 | 🎵 **A score for every arena** | Koto and shakuhachi in Kyoto, oud and ney in Egypt, sitar and tabla at the palace, Rhodes and walking bass over the city, flamenco guitar in the café… composed live in the browser, no audio files. |
 | 🔄 **Look around** | Orbit a full 360°, tilt from table level to straight above, and pull back to take in the whole arena. |
@@ -112,7 +112,7 @@ flowchart LR
 | | |
 |---|---|
 | **Move** | Drag a piece, or tap it and tap a square. Dots = moves, rings = captures. |
-| **Camera** | Drag empty space to orbit, scroll / pinch to zoom. Phones: **2D / 3D** button. Desktop: **Camera** button or <kbd>C</kbd>. |
+| **Camera** | Drag empty space to orbit, scroll / pinch to zoom. Your zoom and tilt stay when the turn changes. Phones: **View** button (Close, Wide, Side, 2D); pick the current view again to recentre. Desktop: **Camera** button or <kbd>C</kbd>. |
 | **Keyboard** | Arrows move a cursor, <kbd>Enter</kbd> selects, <kbd>Space</kbd> skips an animation, <kbd>U</kbd> undo, <kbd>H</kbd> hint, <kbd>D</kbd> draw, <kbd>R</kbd> resign, <kbd>M</kbd> mute, <kbd>Esc</kbd> pause. |
 | **Gamepad** | D-pad moves the cursor, <kbd>A</kbd> select, <kbd>B</kbd> cancel, <kbd>X</kbd> hint, <kbd>Y</kbd> camera, <kbd>LB</kbd> undo, <kbd>Start</kbd> pause. |
 

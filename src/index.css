@@ -481,7 +481,10 @@ html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, 
   .hud-card > div:not(:first-child) > div { justify-content: flex-start !important; }
   .hud-card > div:not(:first-child) > div > span { flex-direction: row !important; }
   .hud-cards[data-near="w"] .hud-card[data-side="w"], .hud-cards[data-near="b"] .hud-card[data-side="b"] { order: 3; }
-  .hud-status { display: block; position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 1; }
+  /* Whose turn it is: under the top card, so nothing covers the board. */
+  .hud-status { display: block; order: 2; margin-bottom: auto; }
+  .view-menu { left: auto !important; bottom: auto !important; right: calc(100% + 10px); top: 50%; translate: 0 -50% !important; flex-direction: column; }
+  .view-menu .btn { min-width: 84px; min-height: 44px; }
   .hud-dock {
     left: auto !important; right: max(10px, env(safe-area-inset-right)); top: 0; bottom: 0 !important;
     align-items: center; padding: 0 !important; pointer-events: none;
@@ -504,12 +507,6 @@ html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, 
             mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent 100%);
     padding-bottom: 28px;
   }
-}
-
-/* 2D / 3D switch in the phone dock: a compact text badge in place of an icon. */
-.view-toggle {
-  display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px;
-  border-radius: 7px; border: 1.5px solid currentColor; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.02em;
 }
 
 /* Arena row: edge fades + arrows (shown on devices with a mouse), drag cursor. */

@@ -130,7 +130,7 @@ function PlayerCard({ side, name, isYou, align }: { side: PieceColor; name: stri
         <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full grid place-items-center" style={{ background: side === 'w' ? 'var(--white-side)' : 'var(--black-side)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.2)' }}>
           <PieceIcon type="k" color={side} size={22} />
         </div>
-        {active && <motion.span layoutId="turn-dot" className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full" style={{ background: s.inCheck ? 'var(--red)' : 'var(--green)', boxShadow: '0 0 0 2px #1c1c20' }} transition={spring} />}
+        {active && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full" style={{ background: s.inCheck ? 'var(--red)' : 'var(--green)', boxShadow: '0 0 0 2px #1c1c20' }} transition={spring} />}
       </div>
       <div className="min-w-0 flex-1">
         <div className={`flex items-center gap-1.5 ${align === 'right' ? 'justify-end' : ''}`}>
@@ -198,14 +198,14 @@ function StatusPill() {
   }
   return (
     <div className="hidden md:flex flex-1 justify-center pt-1.5 min-w-0">
-      <AnimatePresence mode="popLayout" initial={false}>
+      <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={text}
           className="glass-thin pointer-events-auto rounded-full px-4 h-9 flex items-center gap-2 t-subhead font-medium whitespace-nowrap"
           style={tone === 'check' ? { background: 'rgba(255,69,58,0.24)', color: '#ffd7d4' } : undefined}
           initial={{ opacity: 0, y: -8, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 8, scale: 0.96 }}
+          exit={{ opacity: 0, transition: { duration: 0.08 } }}
           transition={spring}
           role="status"
           aria-live="polite"
@@ -293,11 +293,23 @@ function useMediaQuery(query: string): boolean {
 function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: () => void; movesOpen: boolean }) {
   const s = useStore(game.store, st => ({ canUndo: st.canUndo, mode: st.mode, over: !!st.result, preset: st.cameraPreset, aiThinking: st.aiThinking }));
   const [camOpen, setCamOpen] = useState(false);
-  // Phones: the camera menu becomes a single 2D / 3D switch (no room for a menu, and it's what players reach for).
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!camOpen) return;
+    const close = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setCamOpen(false); };
+    window.addEventListener('pointerdown', close, true);
+    return () => window.removeEventListener('pointerdown', close, true);
+  }, [camOpen]);
+  // Phones: four plain choices. Picking the current one again undoes your own zoom and turning.
   const compact = useMediaQuery('(max-width: 639px), (max-height: 560px) and (pointer: coarse)');
-  const flat = s.preset === 'top';
-  const presets: { id: CameraPreset; label: string }[] = [
+  const presets: { id: CameraPreset; label: string }[] = compact ? [
+    { id: 'auto', label: 'Close' },
+    { id: 'wide', label: 'Wide' },
+    { id: 'side', label: 'Side' },
+    { id: 'top', label: '2D' },
+  ] : [
     { id: 'auto', label: 'Follow' },
+    { id: 'wide', label: 'Wide' },
     { id: 'white', label: 'White' },
     { id: 'black', label: 'Black' },
     { id: 'side', label: 'Side' },
@@ -319,11 +331,11 @@ function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: (
   );
   return (
     <div className="hud-dock absolute left-0 right-0 flex justify-center px-3" style={{ bottom: 'calc(var(--safe-bottom) + 14px)' }}>
-      <div className="relative">
+      <div className="relative" ref={menuRef}>
         <AnimatePresence>
           {camOpen && (
             <motion.div
-              className="glass pointer-events-auto absolute bottom-[66px] left-1/2 -translate-x-1/2 rounded-[16px] p-1.5 flex gap-1"
+              className="view-menu glass pointer-events-auto absolute bottom-[66px] left-1/2 -translate-x-1/2 rounded-[16px] p-1.5 flex gap-1"
               initial={{ opacity: 0, y: 8, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -348,9 +360,7 @@ function Dock({ onPause, onMoves, movesOpen }: { onPause: () => void; onMoves: (
         <nav className="glass pointer-events-auto rounded-[20px] p-1.5 flex items-center gap-0.5" aria-label="Game controls">
           {btn('undo', <RotateCcw size={20} />, 'Undo', () => game.undo(), { disabled: !s.canUndo || s.over || s.mode === 'online', shortcut: 'U' })}
           {btn('hint', <Lightbulb size={20} />, 'Hint', () => void game.requestHint(), { disabled: s.over || s.aiThinking, shortcut: 'H' })}
-          {compact
-            ? btn('view', <span className="view-toggle" aria-hidden="true">{flat ? '3D' : '2D'}</span>, flat ? 'Switch to 3D view' : 'Switch to 2D view', () => game.toggleBoardView(), { active: flat })
-            : btn('cam', <Video size={20} />, 'Camera', () => setCamOpen(o => !o), { active: camOpen, shortcut: 'C' })}
+          {btn('cam', <Video size={20} />, compact ? 'View' : 'Camera', () => setCamOpen(o => !o), { active: camOpen, shortcut: 'C' })}
           {btn('moves', <ListOrdered size={20} />, 'Moves', onMoves, { active: movesOpen })}
           <span className="hud-dock-sep w-px h-7 mx-1" style={{ background: 'var(--separator)' }} />
           {btn('draw', <Handshake size={20} />, 'Draw', () => game.offerDraw(), { disabled: s.over, shortcut: 'D' })}

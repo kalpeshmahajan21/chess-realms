@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { game } from '../game/GameController.ts';
 import type { CameraPreset } from '../types.ts';
 
-const CAMERA_CYCLE: CameraPreset[] = ['auto', 'white', 'black', 'side', 'top'];
+const CAMERA_CYCLE: CameraPreset[] = ['auto', 'wide', 'white', 'black', 'side', 'top'];
 
 function cycleCamera() {
   const cur = game.state.cameraPreset;

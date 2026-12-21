@@ -192,7 +192,7 @@ export class ChessScene {
     container.appendChild(this.renderer.domElement);
 
     this.rig = new CameraRig(w / h);
-    this.rig.resize(w / h, h);
+    this.rig.resize(w / h, h, safeInsets());
     this.rig.camera.layers.enable(SCENERY_LAYER);
     // Near things first: whatever they cover is then skipped instead of shaded and painted over.
     this.renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
@@ -784,7 +784,7 @@ export class ChessScene {
     this.rig.idleSway = !s.settings.reducedMotion && !isTouchDevice();
 
     // Camera intent
-    if (!p || p.screen !== s.screen || p.cameraPreset !== s.cameraPreset || p.turn !== s.turn || p.replay.active !== s.replay.active || p.p1.color !== s.p1.color) {
+    if (!p || p.screen !== s.screen || p.cameraPreset !== s.cameraPreset || p.viewPick !== s.viewPick || p.turn !== s.turn || p.replay.active !== s.replay.active || p.p1.color !== s.p1.color) {
       this.updateCameraIntent(s, p);
     }
     this.updateHighlights(s);
@@ -822,7 +822,23 @@ export class ChessScene {
       return;
     }
     const side = this.viewerSide(s);
+    this.rig.sunAzimuth = Math.atan2(this.sun.position.x, this.sun.position.z);
+    const picked = !!p && p.screen === 'playing' && p.viewPick !== s.viewPick;
+    if (picked) this.rig.resetAdjust();
+    // Two players on one device: walk round to the other side, keeping the view this player likes.
+    if (p?.screen === 'playing' && !picked && s.mode === 'pass_and_play' && p.turn !== s.turn && p.replay.active === s.replay.active) {
+      if (side !== this.viewerSide(p) && s.cameraPreset !== 'white' && s.cameraPreset !== 'black' && s.cameraPreset !== 'side') {
+        this.rig.changeSeat(() => this.applyView(s, side));
+      }
+      return;
+    }
+    this.applyView(s, side, p);
+  }
+
+  private applyView(s: GameState, side: 'w' | 'b', p: GameState | null = null) {
     switch (s.cameraPreset) {
+      case 'wide':
+        return this.rig.seat(side, 3.4, true);
       case 'white':
         return this.rig.seat('w');
       case 'black':
@@ -833,7 +849,7 @@ export class ChessScene {
         return this.rig.topView(side);
       default:
         // Turn changes only re-seat in pass-and-play; elsewhere the camera stays with the local player.
-        if (!p || p.screen !== 'playing' || p.cameraPreset !== 'auto' || s.mode === 'pass_and_play' || p.p1.color !== s.p1.color || p.replay.active !== s.replay.active) {
+        if (!p || p.screen !== 'playing' || p.cameraPreset !== 'auto' || p.viewPick !== s.viewPick || s.mode === 'pass_and_play' || p.p1.color !== s.p1.color || p.replay.active !== s.replay.active) {
           this.rig.seat(side);
         }
     }
@@ -880,7 +896,8 @@ export class ChessScene {
       }
       const s = this.game.state;
       if (intro && !s.settings.reducedMotion) {
-        this.rig.introFrom(this.viewerSide(s));
+        const side = this.viewerSide(s);
+        this.rig.introFrom(side, () => this.applyView(s, side));
         this.shadowDirty = 60;
         await this.pieces.sync(this.game.engine.state.board, { intro: true, reducedMotion: s.settings.reducedMotion });
       } else {
@@ -1272,7 +1289,10 @@ export class ChessScene {
     if (!moving && this.resting) {
       if (!this.ambientAtRest || now - this.lastRender < 32) return;
     }
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    // Waking from rest: the time the picture stood still is not animation time. Counting it made every camera
+    // turn and piece move start with a jump.
+    const waking = moving && this.resting && !this.ambientAtRest;
+    const dt = waking ? 1 / 60 : Math.min(0.05, (now - this.last) / 1000);
     const real = now - this.lastRender;
     this.last = now;
     this.lastRender = now;
@@ -1365,6 +1385,8 @@ export class ChessScene {
     if (this.realm) this.realm.update(gdt, performance.now() / 1000);
     else this.arena.update(gdt, s.turn, s.p1.name, s.p2.name, s.sanHistory.length + 1, s.cameraPreset === 'top');
     this.rig.update(dt);
+    const sunSide = Math.atan2(this.sun.position.x, this.sun.position.z);
+    this.board.setGlare(Math.max(0, -Math.cos(this.rig.azimuth - sunSide)));
 
     // Moving pieces: refresh shadows every other frame (30 Hz looks identical and halves the shadow cost).
     if ((this.animator.busy || this.dragSq !== null) && this.tickCount % 2 === 0) this.shadowDirty = Math.max(this.shadowDirty, 1);
@@ -1455,7 +1477,7 @@ export class ChessScene {
     }
     this.renderer.setSize(w, h, false);
     this.post.setSize(w, h);
-    this.rig.resize(w / h, h);
+    this.rig.resize(w / h, h, safeInsets());
     this.effects.setViewportHeight(h, this.pixelRatio);
     this.updateCameraIntent(this.game.state, null);
     // Same as above: redraw straight away so rotating a phone or resizing a window never flashes black.
@@ -1481,4 +1503,16 @@ export class ChessScene {
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+/** Notch and rounded-corner margins in CSS pixels. */
+function safeInsets(): { left: number; right: number } {
+  const el = document.createElement('div');
+  // Same minimum margins as .hud-cards and .hud-dock in index.css.
+  el.style.cssText = 'position:fixed;visibility:hidden;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))';
+  document.body.appendChild(el);
+  const cs = getComputedStyle(el);
+  const out = { left: parseFloat(cs.paddingLeft) || 0, right: parseFloat(cs.paddingRight) || 0 };
+  el.remove();
+  return out;
 }

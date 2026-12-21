@@ -15,7 +15,7 @@ export interface PlayerProfile {
 export type GameMode = 'pass_and_play' | 'vs_ai' | 'online';
 export type AIDifficulty = 'beginner' | 'hard_1' | 'hard_2' | 'hard_3' | 'hard_4';
 export type ClockMode = 'none' | '3min' | '5min' | '10min';
-export type CameraPreset = 'auto' | 'white' | 'black' | 'side' | 'top';
+export type CameraPreset = 'auto' | 'wide' | 'white' | 'black' | 'side' | 'top';
 export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
 /** Capture cinematics: 'all' = On (every capture), 'off' = Off. */
 export type CinematicMode = 'off' | 'all';

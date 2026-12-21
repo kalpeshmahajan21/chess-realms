@@ -80,6 +80,8 @@ export interface GameState {
   aiThinking: boolean;
   paused: boolean;
   cameraPreset: CameraPreset;
+  /** Goes up each time the player picks a view, so picking the current one again recentres it. */
+  viewPick: number;
   // Clocks (seconds)
   whiteTime: number;
   blackTime: number;
@@ -205,6 +207,7 @@ export class GameController {
       aiThinking: false,
       paused: false,
       cameraPreset: 'auto',
+      viewPick: 0,
       whiteTime: 0,
       blackTime: 0,
       result: null,
@@ -852,13 +855,8 @@ export class GameController {
 
   // ---------------------------------------------------------------- camera & misc
   setCameraPreset(cameraPreset: CameraPreset) {
-    this.store.set({ cameraPreset });
+    this.store.set({ cameraPreset, viewPick: this.state.viewPick + 1 });
     saveBoardView(cameraPreset);
-  }
-
-  /** One-tap 2D / 3D switch (phones): flat view from your side, or your normal 3D seat. */
-  toggleBoardView() {
-    this.setCameraPreset(this.state.cameraPreset === 'top' ? 'auto' : 'top');
   }
 
   skipAnimation() {
@@ -1094,10 +1092,11 @@ export function playMoveSounds(move: Move, isCheck: boolean, isMate: boolean, ma
 
 const VIEW_KEY = 'cr_board_view_v1';
 
-/** Remembered board view: 'top' (2D) or the default 3D follow camera. */
+/** Remembered board view: 'top' (2D), 'wide', or the default 3D follow camera. */
 function loadBoardView(): CameraPreset {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'top' ? 'top' : 'auto';
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === 'top' || v === 'wide' ? v : 'auto';
   } catch {
     return 'auto';
   }
@@ -1105,7 +1104,7 @@ function loadBoardView(): CameraPreset {
 
 function saveBoardView(preset: CameraPreset) {
   try {
-    localStorage.setItem(VIEW_KEY, preset === 'top' ? 'top' : 'auto');
+    localStorage.setItem(VIEW_KEY, preset === 'top' || preset === 'wide' ? preset : 'auto');
   } catch {
     // Storage unavailable (private mode): the choice just isn't remembered.
   }

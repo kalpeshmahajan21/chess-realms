@@ -492,6 +492,16 @@ export class BoardView {
     this.cursorLayer = new Layer(this.fxGroup, t.outline, 0x5ac8fa, 0.95, 0.009, 1);
   }
 
+  private polished: { mat: THREE.MeshPhysicalMaterial; clearcoat: number }[] = [];
+
+  /** 0 = sun behind the player, 1 = looking into it: polish would turn the dark squares grey, so tone it down. */
+  setGlare(facing: number) {
+    for (const { mat, clearcoat } of this.polished) {
+      mat.specularIntensity = 1 - 0.75 * facing;
+      mat.clearcoat = clearcoat * (1 - 0.8 * facing);
+    }
+  }
+
   build(theme: BoardTheme, textureSize: number, opts: { stand?: 'pedestal' | 'none'; scanned?: ScannedBoard | null } = {}) {
     const stand = opts.stand ?? 'pedestal';
     const scanned = opts.scanned ?? null;
@@ -529,6 +539,7 @@ export class BoardView {
       const frameTex = add(frameTexture(theme));
       frameMat = add(new THREE.MeshPhysicalMaterial({ map: frameTex, roughness: Math.min(0.8, theme.roughness + 0.08), clearcoat: theme.clearcoat * 0.8, clearcoatRoughness: 0.2 }));
     }
+    this.polished = [topMat, frameMat].map(mat => ({ mat, clearcoat: mat.clearcoat }));
     const half = FRAME_OUTER / 2;
     const shape = new THREE.Shape();
     shape.moveTo(-half + 0.35, -half);
