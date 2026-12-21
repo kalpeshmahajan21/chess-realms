@@ -33,14 +33,25 @@ jobs:
           key: ktx-${{ hashFiles('public/realms/**/*.jpg', 'scripts/ktx.mjs') }}
           restore-keys: ktx-
       - run: bun run app:sync
-      - name: Build the APK (installable) and the Play Store bundle (needs your signing key)
+      - name: Build the APK (installable) and the Play Store bundle
         working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/chess-realms.p12"
+            trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+            echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          else
+            echo "::warning::No signing key: this APK cannot update an installed copy."
+          fi
           ./gradlew assembleDebug bundleRelease --no-daemon
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
           mkdir -p ../out
           cp app/build/outputs/apk/debug/app-debug.apk ../out/ChessRealms.apk
-          cp app/build/outputs/bundle/release/app-release.aab ../out/ChessRealms-unsigned.aab
+          cp app/build/outputs/bundle/release/app-release.aab ../out/ChessRealms.aab
       - uses: actions/upload-artifact@v7
         with: { name: ChessRealms-Android, path: out/ }
       - name: Start it on a virtual phone

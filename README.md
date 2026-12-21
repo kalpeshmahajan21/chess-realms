@@ -81,8 +81,11 @@ in [GitHub Actions](https://github.com/kalpeshmahajan21/chess-realms/actions/wor
 | File | What it is |
 |---|---|
 | `ChessRealms.apk` | Android app, ready to install on a phone (allow "install unknown apps") |
-| `ChessRealms-unsigned.aab` | Android bundle for Google Play, once signed with your upload key |
+| `ChessRealms.aab` | Android bundle for Google Play |
 | `ChessRealms-unsigned.ipa` | iPhone/iPad build; Apple requires signing it with an Apple Developer account before it can be installed |
+
+Android builds are signed with one permanent key, so a new version installs over the old one and keeps its records. The key lives in the
+repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`; forks without them get a throwaway debug key.
 
 To work on them locally: `npm run app:sync`, then open `android/` in Android Studio or `ios/App/App.xcodeproj` in Xcode.
 

@@ -8,3 +8,8 @@ coverage/
 !.env.example
 .ktx-cache/
 public-ktx/
+
+# Signing keys never go in the repository
+*.p12
+*.jks
+*.keystore
